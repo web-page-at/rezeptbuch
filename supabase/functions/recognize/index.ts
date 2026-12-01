@@ -94,10 +94,22 @@ Deno.serve(async (req) => {
     parts.push({ inline_data: { mime_type: d.slice(5, d.indexOf(";")) || "image/jpeg", data: d.slice(d.indexOf(",") + 1) } });
   });
 
-  // Ist ein Modell ausgelastet oder nicht verfügbar, wird das nächste versucht
-  const models = [Deno.env.get("GEMINI_MODEL"), "gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"].filter(Boolean) as string[];
+  // Welche Modelle gibt es gerade? (Google benennt sie mit der Zeit um.) Ist eines ausgelastet, kommt das nächste dran.
+  const preferred = [Deno.env.get("GEMINI_MODEL"), "gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"].filter(Boolean) as string[];
+  let available: string[] = [];
+  try {
+    const lr = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": geminiKey } });
+    const lj = await lr.json();
+    available = (lj.models || [])
+      .filter((m: { supportedGenerationMethods?: string[] }) => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map((m: { name: string }) => String(m.name).replace(/^models\//, ""));
+  } catch { /* Liste nicht abrufbar: bevorzugte Namen versuchen */ }
+  const version = (n: string) => (parseFloat((n.match(/(\d+(?:\.\d+)?)/) || ["", "0"])[1]) || 0) - (/lite/.test(n) ? 0.05 : 0) - (/preview|exp/.test(n) ? 0.01 : 0);
+  const flash = available.filter((n) => /flash/.test(n) && !/(tts|image|audio|live|embedding|native)/.test(n)).sort((a, b) => version(b) - version(a));
+  const models = [...new Set([...preferred.filter((m) => !available.length || available.includes(m)), ...flash])].slice(0, 6);
+  const tried: string[] = [];
   let lastError = "Kein passendes KI-Modell gefunden.";
-  for (const model of [...new Set(models)]) {
+  for (const model of models) {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey },
@@ -107,6 +119,7 @@ Deno.serve(async (req) => {
       }),
     });
     const j = await r.json().catch(() => ({}));
+    if (!r.ok) tried.push(`${model}: ${r.status} ${(j?.error?.message || "").slice(0, 80)}`);
     if (r.status === 404) { lastError = `Modell ${model} nicht verfügbar.`; continue; }
     if (r.status === 429 || r.status >= 500) { lastError = "Die kostenlose KI ist gerade ausgelastet. Bitte in einer Minute noch einmal."; continue; }
     if (!r.ok) return json({ error: "KI-Fehler: " + (j?.error?.message || r.status) }, 502);
@@ -119,5 +132,5 @@ Deno.serve(async (req) => {
       continue;
     }
   }
-  return json({ error: lastError }, 503);
+  return json({ error: lastError, details: tried, available: flash.slice(0, 10) }, 503);
 });
