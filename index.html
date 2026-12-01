@@ -125,6 +125,8 @@ html.pwa-root, body.pwa { background: var(--bg); overscroll-behavior: none; }
 .pwa .screen { padding-top: env(safe-area-inset-top, 0px); background: var(--bg); }
 .pwa .app { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
 .pwa .app input, .pwa .app textarea, .pwa .app .codebox, .pwa .app .ocrline, .pwa .app .step-text { -webkit-user-select: text; user-select: text; }
+.howto { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.35; }
+.howto b { font-weight: 600; }
 .ocrbar { width: min(260px, 70%); height: 6px; border-radius: 3px; background: var(--fill); overflow: hidden; margin: 6px auto 0; }
 .ocrbar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .25s; }
 
@@ -1206,6 +1208,96 @@ function sampleRecipes() {
   });
   return [a, b, c];
 }
+/* ================= Rezepttext zerlegen (auch mehrere Rezepte pro Seite) =================
+   Für eingefügten Text (z. B. Live Text des iPhones) und die Texterkennung am Handy.
+   Ergänzt nichts: unklare Stellen bleiben stehen und werden in der Prüfung markiert. */
+const RX_META = /^(knetzeit|teigruhe|gehzeit|ruhezeit|backen|backzeit|kochzeit|garzeit|zubereitungszeit|vorbereitungszeit|arbeitszeit|haltbar|haltbarkeit|lagerung|tipp|hinweis)\b/i;
+const RX_BULLET = /^[+•*▪►✓·]\s*|^[-–]\s+/;
+const RX_NUMSTEP = /^\d{1,2}[.)]\s+\D/;
+const RX_ING_HEAD = /^(zutaten|du brauchst|einkaufsliste)\b/i;
+const RX_STEP_HEAD = /^(zubereitung|anleitung|so geht'?s|und so geht'?s|so wird'?s gemacht|arbeitsschritte)\b:?\s*$/i;
+const SMALL_WORDS = new Set(["mit", "und", "aus", "von", "im", "in", "auf", "zum", "zur", "der", "die", "das", "dem", "den", "ohne", "oder", "nach", "art", "vom"]);
+const isGroupLine = l => l.length <= 26 && !/\d/.test(l) && /^[A-ZÄÖÜ][A-ZÄÖÜß &/+-]*:?$/.test(l) && /[A-ZÄÖÜ]{3}/.test(l);
+const isCaps = l => /[A-ZÄÖÜ]{3}/.test(l) && l === l.toUpperCase();
+const niceCase = s => s.toLowerCase().split(/\s+/).map((w, i) => SMALL_WORDS.has(w) || (i > 0 && /^(zweierlei|dreierlei|zweifach|dreifach)$/.test(w)) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+const looksIngLine = l => /^(?:ca\.\s*)?(?:[\d½¼¾⅓⅔⅛][\d?_.,/ –-]*|[\d?_]+)\s*\S/.test(l) && l.length < 80 && !/[.!]$/.test(l);
+const looksSentence = l => l.length > 60 && /[.!]$/.test(l);
+
+function splitRecipeChunks(lines) {
+  const anchors = lines.map((l, i) => RX_ING_HEAD.test(l) ? i : -1).filter(i => i >= 0);
+  if (anchors.length <= 1) return [lines];
+  const starts = anchors.map((a, n) => {
+    let s = a;
+    // Titel und Untertitel stehen direkt vor „Zutaten …“
+    for (let k = a - 1, taken = 0; k >= (n ? anchors[n - 1] + 1 : 0) && taken < 3; k--) {
+      const l = lines[k];
+      if (RX_BULLET.test(l) || looksSentence(l) || /[.]$/.test(l) || looksIngLine(l) || RX_META.test(l) || RX_STEP_HEAD.test(l)) break;
+      s = k; taken++;
+    }
+    return s;
+  });
+  starts[0] = 0;
+  return starts.map((s, n) => lines.slice(s, n + 1 < starts.length ? starts[n + 1] : lines.length));
+}
+
+function parseRecipeChunk(lines) {
+  const r = { title: "", yield: "", servings: null, groups: [], steps: [], notes: [], uncertain: [] };
+  let mode = "head", group = { name: "", ingredients: [] }, lastWas = null;
+  const bulleted = lines.some(l => RX_BULLET.test(l) || RX_NUMSTEP.test(l));
+  const pushGroup = () => { if (group.ingredients.length || group.name) r.groups.push(group); };
+  const addTo = (arr, l) => { const last = arr.length - 1; if (/[A-Za-zäöüß]-$/.test(arr[last])) arr[last] = arr[last].slice(0, -1) + l; else arr[last] += " " + l; };
+  const takeYield = l => {
+    const m = l.match(/(?:für|ergibt)\s+(?:ca\.\s*)?(\d+)/i) || l.match(/^(?:ca\.\s*)?(\d+)\s*(?:stück|stk|portionen|personen|kekse|stangerl)/i);
+    if (m && r.servings == null) r.servings = +m[1];
+    if (!r.yield) r.yield = l.replace(/^zutaten\s*/i, "").trim() || l;
+  };
+  for (const raw of lines) {
+    const l = raw.replace(/\s+/g, " ").trim();
+    if (!l) continue;
+    if (RX_ING_HEAD.test(l)) { if (/\d/.test(l)) takeYield(l); mode = "ing"; lastWas = null; continue; }
+    if (RX_STEP_HEAD.test(l)) { mode = "steps"; lastWas = null; continue; }
+    if (RX_META.test(l) || /^\d+\s*-?\s*fach(e)?(\s+menge)?\.?$/i.test(l)) { r.notes.push(l); lastWas = "note"; continue; }
+    if (/^(?:ca\.\s*)?\d+\s*(stück|stk\.?|portionen|personen)\.?$/i.test(l)) { takeYield(l); continue; }
+    if (lastWas === "note" && /^[a-zäöü(0-9]/.test(l) && !looksIngLine(l)) { addTo(r.notes, l); continue; }
+    if (mode === "head") {
+      if (!r.title) { r.title = isCaps(l) ? niceCase(l) : l; continue; }
+      if (isCaps(l) && !/\d/.test(l) && r.title.length + l.length < 70) { r.title += " " + niceCase(l); continue; }
+      if (/^(?:für|ergibt)\s/i.test(l) || /^(?:ca\.\s*)?\d+\s*(stück|stk|portionen)/i.test(l)) { takeYield(l); continue; }
+      mode = looksIngLine(l) ? "ing" : (RX_BULLET.test(l) || looksSentence(l) ? "steps" : "ing");
+    }
+    if (mode === "ing") {
+      if (RX_BULLET.test(l) || RX_NUMSTEP.test(l) || looksSentence(l) || /\d\s*°|\bmin\b|minuten|grad/i.test(l)) { mode = "steps"; }
+      else if (isGroupLine(l)) { pushGroup(); group = { name: niceCase(l.replace(/:$/, "")), ingredients: [] }; lastWas = "group"; continue; }
+      else if (/^(?:für|ergibt)\s/i.test(l) && !group.ingredients.length && !r.groups.length) { takeYield(l); continue; }
+      else {
+        // Fortsetzung einer umbrochenen Zutat („Erdbeermarmelade“ + „zum Zusammensetzen“)
+        const cont = /^\(/.test(l) || /^(zum|zur|zu|für|und|oder|nach|in|im|aus|von|mit|ohne|gerieben|gehackt|gemahlen|frisch|weich|kalt|warm|lauwarm|geschmolzen|verquirlt|gesiebt|handwarm)\b/i.test(l) && /^[a-zäöü(]/.test(l);
+        if (lastWas === "ing" && group.ingredients.length && (cont || /[A-Za-zäöü]-$/.test(group.ingredients[group.ingredients.length - 1]))) { addTo(group.ingredients, l); continue; }
+        // mehrere Zutaten in einer Zeile („28 dag Mehl, 1 Vanille, 7 dag Zucker“)
+        const parts = l.split(/[,;]\s*(?=(?:ca\.\s*)?[\d½¼¾⅓⅔⅛])/).map(s => s.replace(/[.,;]+$/, "").trim()).filter(Boolean);
+        parts.forEach(p => group.ingredients.push(p)); lastWas = "ing"; continue;
+      }
+    }
+    // Zubereitung
+    const isNew = RX_BULLET.test(l) || RX_NUMSTEP.test(l);
+    const text = l.replace(RX_BULLET, "").replace(/^\d{1,2}[.)]\s+/, "").trim();
+    if (!text) continue;
+    if (!r.steps.length || isNew) { r.steps.push(text); lastWas = "step"; continue; }
+    if (bulleted || !/[.!?:]$/.test(r.steps[r.steps.length - 1]) || /^[a-zäöü]/.test(text)) addTo(r.steps, text);
+    else r.steps.push(text);
+    lastWas = "step";
+  }
+  pushGroup();
+  if (!r.title) r.title = "Unbenanntes Rezept";
+  return r;
+}
+
+/* Text → Rezepte (jedes im Format der KI-Antwort, damit beide Wege gleich geprüft werden) */
+function parseRecipesText(text) {
+  const lines = String(text || "").replace(/\r/g, "").split("\n").map(l => l.replace(/­/g, "").trim()).filter(Boolean);
+  if (!lines.length) return [];
+  return splitRecipeChunks(lines).map(parseRecipeChunk).filter(r => r.groups.some(g => g.ingredients.length) || r.steps.length);
+}
 /* ================= Datenspeicher (wie AppStore) ================= */
 const STORE_KEY = PWA ? "rezeptbuch-app-v1" : "rezeptbuch-vorschau-v1";
 function seedState() {
@@ -2155,8 +2247,22 @@ function captureSheet(sh) {
     return sheetFrame({ title: "Erkennung", cls: "short", pageCls: "narrow", body: `<div class="empty"><div class="spinner" role="status" aria-label="Text wird erkannt"></div><div class="h3">${sh.ai ? "Die KI liest die Seiten …" : "Text wird erkannt …"}</div><p id="ocr-status">${PWA && !sh.sample ? esc(sh.ocrStatus || "Wird vorbereitet …") : "Auf dem Gerät, ohne Internet."}</p>${PWA && !sh.sample ? `<div class="ocrbar"><i id="ocr-bar" style="width:${Math.round((sh.ocrProgress || 0) * 100)}%"></i></div>` : ""}</div>` });
   }
   if (sh.step === "paste") {
-    return sheetFrame({ title: "Text eingeben", left: cancelBtn(), right: doneBtn("capPasteGo", "Weiter"), pageCls: "narrow", body: `
-      <div class="card info" style="margin-top:8px">${ic("info")}<span class="callout">${PWA ? (sh.ocrFailed ? esc(sh.ocrFailed) + " Du kannst den Text auch einfügen: In der Fotos-App das Foto öffnen, auf das Text-Symbol tippen und „Alle kopieren“ wählen." : "Füge den Rezepttext ein, z. B. von einer Webseite oder aus der Fotos-App (Text-Symbol → „Alle kopieren“). Danach prüfst du alle Angaben.") : "Diese Vorschau kann keinen Text aus eigenen Fotos lesen. In der App erledigt das die Texterkennung von Apple auf dem Gerät. Tippe den Text ab oder füge ihn ein, um die Prüfung auszuprobieren."}</span></div>
+    const why = { recitation: "Gedruckte Kochbuchseiten liest die Google-KI aus Urheberrechtsgründen nicht. Mit der Texterkennung deines iPhones klappt es trotzdem – in etwa 20 Sekunden:", ocr: "Diese Seite war für die Erkennung am Handy zu schwierig. So klappt es zuverlässig – mit der Texterkennung deines iPhones:" }[sh.pasteReason] || (sh.ocrFailed ? sh.ocrFailed : "Mit der Texterkennung deines iPhones kopierst du jede Seite in wenigen Sekunden:");
+    const isApple = /iPhone|iPad|Macintosh/.test(navigator.userAgent);
+    const guide = PWA ? `<div class="card stack s10" style="margin-top:8px">
+        <div class="callout">${esc(why)}</div>
+        <ol class="howto">
+          <li>Öffne die <b>Kamera-App</b> und richte sie auf die Seite – oder öffne das Foto in der <b>Fotos-App</b>.</li>
+          <li>Tippe auf das <b>Text-Symbol</b> (Rahmen mit Zeilen, unten rechts).</li>
+          <li>Tippe auf <b>„Alle kopieren“</b>.</li>
+          <li>Komm zurück und tippe hier auf <b>„Einfügen“</b>.</li>
+        </ol>
+        <button class="btn prom large" data-act="capClipboard">${ic("doc")}Einfügen</button>
+        ${isApple ? `<a class="btn" href="photos-redirect://">${ic("photo")}Fotos-App öffnen</a>` : ""}
+        <div class="caption">Zwei Rezepte auf einer Seite? Kein Problem – sie werden getrennt erkannt. Mehrere Seiten: nach dem ersten Einfügen „Weitere Seite einfügen“.</div>
+      </div>` : `<div class="card info" style="margin-top:8px">${ic("info")}<span class="callout">Diese Vorschau kann keinen Text aus eigenen Fotos lesen. In der App erledigt das die Texterkennung von Apple auf dem Gerät. Tippe den Text ab oder füge ihn ein, um die Prüfung auszuprobieren.</span></div>`;
+    return sheetFrame({ title: PWA ? "Text übernehmen" : "Text eingeben", left: cancelBtn(), right: doneBtn("capPasteGo", "Weiter"), pageCls: "narrow", body: `
+      ${guide}${PWA && sh.paste ? `<button class="btn" data-act="capClipboard" data-add="1">${ic("plus")}Weitere Seite einfügen</button>` : ""}
       ${sh.images && sh.images[0] ? `<img src="${sh.images[0]}" alt="Dein Foto" style="max-height:220px;object-fit:contain;border-radius:10px;background:var(--surface)">` : ""}
       <textarea class="pasteta" id="cap-paste" data-bind="paste" placeholder="Titel&#10;Für 4 Portionen&#10;Zutaten&#10;200 g …&#10;Zubereitung&#10;…">${esc(sh.paste || "")}</textarea>` });
   }
@@ -2432,6 +2538,7 @@ function draftFromAi(rec) {
     page: Number.isInteger(rec.page) ? rec.page : 0,
   };
 }
+function draftsFromText(text) { return parseRecipesText(text).map(draftFromAi); }
 async function runAi(sh) {
   const imgs = (sh.ocrImages && sh.ocrImages.length ? sh.ocrImages : sh.images) || [];
   const status = t => { sh.ocrStatus = t; const el = document.getElementById("ocr-status"); if (el) el.textContent = t; };
@@ -2466,8 +2573,10 @@ async function runAi(sh) {
     if (recs.length > 1) toast(`${recs.length} Rezepte erkannt – du prüfst sie nacheinander.`);
   } catch (e) {
     if (topSheet() !== sh) return;
-    toast(/Urheberrecht/.test(e.message || "") ? "Gedruckte Buchseiten schreibt die Google-KI nicht ab – das Handy liest die Seite selbst." : "KI nicht erreichbar (" + (e.message || "Fehler") + ") – das Handy liest selbst.", true);
-    sh.ai = false; render(); runOcr(sh);
+    sh.ai = false;
+    if (/Urheberrecht/.test(e.message || "")) { sh.pasteReason = "recitation"; sh.paste = ""; sh.step = "paste"; render(); return; }
+    toast("KI gerade nicht erreichbar – das Handy liest selbst.", true);
+    render(); runOcr(sh);
   }
 }
 /* ================= Navigation, Meldungen ================= */
@@ -2945,8 +3054,20 @@ const A = {
   },
   capPasteGo() {
     const sh = topSheet(); const t = (sh.paste || "").trim();
-    if (!t) { toast("Bitte zuerst den Rezepttext eingeben.", true); return; }
-    sh.ocr = t; sh.draft = buildDraft(t); sh.step = "review"; render();
+    if (!t) { toast("Bitte zuerst den Rezepttext einfügen.", true); return; }
+    const drafts = draftsFromText(t);
+    if (!drafts.length) { toast("In diesem Text wurde kein Rezept gefunden. Fehlt etwas?", true); return; }
+    sh.ocr = t; sh.drafts = drafts; sh.di = 0; sh.draft = drafts[0]; sh.step = "review"; render();
+    if (drafts.length > 1) toast(`${drafts.length} Rezepte erkannt – du prüfst sie nacheinander.`);
+  },
+  async capClipboard(d) {
+    const sh = topSheet();
+    let t = "";
+    try { t = await navigator.clipboard.readText(); } catch (e) { t = ""; }
+    if (!t.trim()) { toast("Nichts zum Einfügen gefunden. Kopiere zuerst den Text („Alle kopieren“) – oder halte im Textfeld gedrückt und wähle „Einfügen“.", true); const ta = $("#cap-paste"); if (ta) ta.focus(); return; }
+    sh.paste = d.add && sh.paste ? sh.paste.trim() + "\n\n" + t.trim() : t.trim();
+    if (d.add) { render(); toast("Seite hinzugefügt."); return; }
+    A.capPasteGo();
   },
   capConfirm(d) { const dr = topSheet().draft; const x = d.kind === "ing" ? dr.ingredients[+d.i] : dr.steps[+d.i]; x.uncertainty = null; x.level = null; render(); },
   capDiscard() {
@@ -3208,21 +3329,22 @@ async function runOcr(sh) {
     const T = await loadTesseract();
     worker = await T.createWorker("deu", 1, { logger: m => ocrProgress(sh, m.status, m.progress, page, imgs.length) });
     await worker.setParameters({ preserve_interword_spaces: "1" });
-    const parts = [];
+    const parts = []; let conf = 100;
     for (page = 1; page <= imgs.length; page++) {
       const { data } = await worker.recognize(imgs[page - 1], {}, { text: true, blocks: true });
-      parts.push(ocrText(data));
+      parts.push(ocrText(data)); conf = Math.min(conf, data.confidence || 0);
     }
     if (topSheet() !== sh) return;
     const text = parts.join("\n\n").trim();
-    if (text.replace(/\W/g, "").length < 12) { sh.ocrFailed = "Auf dem Foto wurde kaum Text gefunden. Versuche ein schärferes Foto mit mehr Licht."; sh.paste = text; sh.step = "paste"; render(); return; }
-    sh.ocr = text; sh.draft = buildDraft(text); sh.step = "review"; render();
+    // Nur brauchbare Ergebnisse zeigen – sonst direkt zum zuverlässigen Weg (Live Text) statt Kauderwelsch
+    const drafts = draftsFromText(text);
+    const good = conf >= 55 && drafts.some(d => d.ingredients.length >= 2);
+    if (!good) { sh.pasteReason = "ocr"; sh.paste = ""; sh.step = "paste"; render(); return; }
+    sh.ocr = text; sh.drafts = drafts; sh.di = 0; sh.draft = drafts[0]; sh.step = "review"; render();
+    if (drafts.length > 1) toast(`${drafts.length} Rezepte erkannt – du prüfst sie nacheinander.`);
   } catch (e) {
     if (topSheet() !== sh) return;
-    sh.ocrFailed = navigator.onLine === false || (e && e.message === "offline")
-      ? "Für den ersten Scan braucht die App einmal Internet, um die Texterkennung zu laden."
-      : "Die Texterkennung ist fehlgeschlagen.";
-    sh.step = "paste"; render();
+    sh.pasteReason = "ocr"; sh.step = "paste"; render();
   } finally {
     if (worker) worker.terminate().catch(() => {});
   }
