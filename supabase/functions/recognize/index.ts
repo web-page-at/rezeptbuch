@@ -78,8 +78,25 @@ Deno.serve(async (req) => {
   const { data: userData, error: authErr } = await admin.auth.getUser(token);
   if (authErr || !userData?.user) return json({ error: "Nicht angemeldet." }, 401);
 
-  let body: { images?: unknown[] };
+  let body: { images?: unknown[]; probe?: boolean };
   try { body = await req.json(); } catch { return json({ error: "Ungültige Anfrage." }, 400); }
+
+  // Welche Modelle gibt es gerade? (Google benennt sie mit der Zeit um.)
+  let available: string[] = [];
+  try {
+    const lr = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": geminiKey } });
+    const lj = await lr.json();
+    available = (lj.models || [])
+      .filter((m: { supportedGenerationMethods?: string[] }) => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map((m: { name: string }) => String(m.name).replace(/^models\//, ""));
+  } catch { /* Liste nicht abrufbar: bevorzugte Namen versuchen */ }
+  const version = (n: string) => (parseFloat((n.match(/(\d+(?:\.\d+)?)/) || ["", "0"])[1]) || 0) - (/lite/.test(n) ? 0.05 : 0) - (/preview|exp/.test(n) ? 0.01 : 0);
+  const flash = available.filter((n) => /flash/.test(n) && !/(tts|image|audio|live|embedding|native)/.test(n)).sort((a, b) => version(b) - version(a));
+  // Zuerst das schnelle 2.5-Flash (Nachdenken abschaltbar), dann neuere Modelle
+  const preferred = [Deno.env.get("GEMINI_MODEL"), "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-flash-lite-latest"].filter(Boolean) as string[];
+  const models = [...new Set([...preferred.filter((m) => !available.length || available.includes(m)), ...flash])].slice(0, 5);
+  if (body.probe) return json({ models, available: flash.slice(0, 15) });
+
   const images = (body.images || []).filter((s): s is string => typeof s === "string" && s.startsWith("data:image/")).slice(0, 6);
   if (!images.length) return json({ error: "Keine Fotos erhalten." }, 400);
   if (images.some((s) => s.length > 6_000_000)) return json({ error: "Ein Foto ist zu groß." }, 413);
@@ -94,40 +111,43 @@ Deno.serve(async (req) => {
     parts.push({ inline_data: { mime_type: d.slice(5, d.indexOf(";")) || "image/jpeg", data: d.slice(d.indexOf(",") + 1) } });
   });
 
-  // Welche Modelle gibt es gerade? (Google benennt sie mit der Zeit um.) Ist eines ausgelastet, kommt das nächste dran.
-  const preferred = [Deno.env.get("GEMINI_MODEL"), "gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"].filter(Boolean) as string[];
-  let available: string[] = [];
-  try {
-    const lr = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": geminiKey } });
-    const lj = await lr.json();
-    available = (lj.models || [])
-      .filter((m: { supportedGenerationMethods?: string[] }) => (m.supportedGenerationMethods || []).includes("generateContent"))
-      .map((m: { name: string }) => String(m.name).replace(/^models\//, ""));
-  } catch { /* Liste nicht abrufbar: bevorzugte Namen versuchen */ }
-  const version = (n: string) => (parseFloat((n.match(/(\d+(?:\.\d+)?)/) || ["", "0"])[1]) || 0) - (/lite/.test(n) ? 0.05 : 0) - (/preview|exp/.test(n) ? 0.01 : 0);
-  const flash = available.filter((n) => /flash/.test(n) && !/(tts|image|audio|live|embedding|native)/.test(n)).sort((a, b) => version(b) - version(a));
-  const models = [...new Set([...preferred.filter((m) => !available.length || available.includes(m)), ...flash])].slice(0, 6);
+  // Supabase beendet eine Funktion nach 150 s – jeder Versuch bekommt eine eigene Frist
+  const started = Date.now();
   const tried: string[] = [];
   let lastError = "Kein passendes KI-Modell gefunden.";
   for (const model of models) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts }],
-        generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: SCHEMA },
-      }),
-    });
+    const left = 140_000 - (Date.now() - started);
+    if (left < 15_000) { lastError = "Die KI hat zu lange gebraucht. Bitte noch einmal versuchen."; break; }
+    const generationConfig: Record<string, unknown> = { temperature: 0, responseMimeType: "application/json", responseSchema: SCHEMA };
+    // Text abschreiben braucht kein langes Nachdenken – das macht es viel schneller
+    if (/2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), Math.min(left - 5_000, 90_000));
+    let r: Response;
+    try {
+      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST", signal: ac.signal,
+        headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey },
+        body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig }),
+      });
+    } catch {
+      clearTimeout(timer);
+      tried.push(`${model}: Zeitüberschreitung`);
+      lastError = "Die KI hat zu lange gebraucht. Bitte noch einmal versuchen.";
+      continue;
+    }
+    clearTimeout(timer);
     const j = await r.json().catch(() => ({}));
     if (!r.ok) tried.push(`${model}: ${r.status} ${(j?.error?.message || "").slice(0, 80)}`);
-    if (r.status === 404) { lastError = `Modell ${model} nicht verfügbar.`; continue; }
+    if (r.status === 404 || r.status === 400) { lastError = `Modell ${model} nicht nutzbar.`; continue; }
     if (r.status === 429 || r.status >= 500) { lastError = "Die kostenlose KI ist gerade ausgelastet. Bitte in einer Minute noch einmal."; continue; }
-    if (!r.ok) return json({ error: "KI-Fehler: " + (j?.error?.message || r.status) }, 502);
+    if (!r.ok) return json({ error: "KI-Fehler: " + (j?.error?.message || r.status), details: tried }, 502);
     const text = (j?.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || "").join("");
     try {
       const out = JSON.parse(text);
-      return json({ model, recipes: Array.isArray(out.recipes) ? out.recipes : [] });
+      return json({ model, secs: Math.round((Date.now() - started) / 1000), recipes: Array.isArray(out.recipes) ? out.recipes : [] });
     } catch {
+      tried.push(`${model}: Antwort unvollständig`);
       lastError = "Die KI-Antwort war unvollständig. Bitte noch einmal versuchen.";
       continue;
     }
