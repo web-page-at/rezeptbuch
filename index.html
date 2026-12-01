@@ -826,7 +826,7 @@ function guessCategory(name) {
 
 /* ================= Zutaten lesen ================= */
 const UNIT_TABLE = [
-  ["kg", "kg"], ["g", "g"], ["gramm", "g"], ["mg", "mg"], ["l", "l"], ["liter", "l"], ["ml", "ml"], ["cl", "cl"], ["dl", "dl"],
+  ["kg", "kg"], ["dag", "dag"], ["dkg", "dag"], ["dekagramm", "dag"], ["g", "g"], ["gramm", "g"], ["mg", "mg"], ["l", "l"], ["liter", "l"], ["ml", "ml"], ["cl", "cl"], ["dl", "dl"],
   ["el", "EL"], ["essloffel", "EL"], ["tl", "TL"], ["teeloffel", "TL"], ["prise", "Prise"], ["prisen", "Prise"], ["msp", "Msp."], ["msp.", "Msp."],
   ["stuck", "Stück"], ["stk", "Stück"], ["stk.", "Stück"], ["dose", "Dose"], ["dosen", "Dose"], ["zehe", "Zehe"], ["zehen", "Zehe"],
   ["bund", "Bund"], ["packung", "Packung"], ["packungen", "Packung"], ["pck", "Packung"], ["pck.", "Packung"], ["becher", "Becher"],
@@ -835,7 +835,7 @@ const UNIT_TABLE = [
 ];
 const UNIT_MAP = new Map(UNIT_TABLE);
 const PLURAL = { Prise: "Prisen", Dose: "Dosen", Zehe: "Zehen", Packung: "Packungen", Tasse: "Tassen", Scheibe: "Scheiben", Zweig: "Zweige", Blatt: "Blätter" };
-const METRIC = new Set(["g", "kg", "mg", "ml", "l", "cl", "dl"]);
+const METRIC = new Set(["g", "dag", "kg", "mg", "ml", "l", "cl", "dl"]);
 const FRAC_CH = { "½": .5, "¼": .25, "¾": .75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": .125 };
 function parseNumber(s) {
   s = s.trim();
@@ -931,7 +931,7 @@ function portionText(from, to) {
 
 /* Einheiten umrechnen */
 const CONV = {
-  g: [["kg", 0.001, true], ["ml", null, false]], kg: [["g", 1000, true]], mg: [["g", 0.001, true]],
+  g: [["kg", 0.001, true], ["dag", 0.1, true], ["ml", null, false]], dag: [["g", 10, true]], kg: [["g", 1000, true]], mg: [["g", 0.001, true]],
   ml: [["l", 0.001, true], ["EL", 1 / 15, false], ["TL", 1 / 5, false], ["g", null, false]], l: [["ml", 1000, true]], cl: [["ml", 10, true]], dl: [["ml", 100, true]],
   EL: [["ml", 15, false], ["TL", 3, false]], TL: [["ml", 5, false], ["EL", 1 / 3, false]], Tasse: [["ml", 240, false]],
 };
@@ -1819,11 +1819,11 @@ function householdScreenApp() {
 function settingsScreenApp() {
   const st = S.settings;
   const body = `
-    ${group("Fotos und Texterkennung", `<div class="cell"><span class="grow">Originalfotos am Rezept speichern</span>${toggle("t-src", st.storeSourceImages, "storeSrc")}</div><div class="cell"><span class="grow">Texterkennung</span><span class="val">auf diesem Handy</span></div><div class="cell"><span class="grow">Rezept aufteilen</span><span class="val">regelbasiert</span></div>`, "Fotos werden direkt auf dem Handy gelesen und nicht hochgeladen. Beim ersten Scan lädt die App einmalig die deutsche Texterkennung (Tesseract, einige MB) aus dem Internet. Danach ist sie gespeichert.")}
+    ${group("Fotos und Texterkennung", `<div class="cell"><span class="grow">Originalfotos am Rezept speichern</span>${toggle("t-src", st.storeSourceImages, "storeSrc")}</div><div class="cell"><span class="grow">Rezepte erkennen</span><span class="val">${SYNC_ON ? "KI (Google Gemini)" : "auf diesem Handy"}</span></div><div class="cell"><span class="grow">Ohne Internet</span><span class="val">Texterkennung am Handy</span></div>`, SYNC_ON ? "Mit Internet liest eine KI (Google Gemini, kostenloser Tarif) die Fotos – auch Handschrift und mehrere Rezepte pro Seite. Dafür gehen die Fotos an Google; im kostenlosen Tarif darf Google sie zur Verbesserung seiner Dienste verwenden. Die KI ergänzt nichts: Unleserliches wird markiert. Ohne Internet liest das Handy selbst (Tesseract)." : "Fotos werden direkt auf dem Handy gelesen und nicht hochgeladen. Beim ersten Scan lädt die App einmalig die deutsche Texterkennung (Tesseract, einige MB) aus dem Internet. Danach ist sie gespeichert.")}
     ${group("Erinnerungen", `<div class="cell"><span class="grow footnote" style="padding:0">Erinnerungen an Mahlzeiten und den Einkauf gibt es in der Web-App nicht – dafür bräuchte es einen eigenen Server.</span></div>`)}
     ${group("Deine Daten", `<button class="cell btncell indent" data-act="exportAll"><span class="ico">${ic("share")}</span>Alle Daten sichern (Datei)</button><button class="cell btncell indent" data-act="importJson"><span class="ico">${ic("import")}</span>Datei importieren</button><button class="cell btncell indent" data-act="removeSamples"><span class="ico">${ic("sparkles")}</span>Beispielrezepte entfernen</button><button class="cell btncell indent" data-act="restoreSamples"><span class="ico">${ic("history")}</span>Beispielrezepte wiederherstellen</button>`, "Alle Daten liegen im Speicher dieses Handys. Sichere sie ab und zu, z. B. in der Dateien-App. Die Sicherung enthält Rezepte (auch im schema.org-Format), Speiseplan und Einkaufsliste.")}
     ${group("", `<button class="cell destructive" data-act="deleteAll">Alle Daten löschen</button>`, S.sync ? "Löscht alle Rezepte, Pläne und Listen – auch bei allen Mitgliedern des Haushalts." : "Löscht alle Rezepte, Pläne und Listen auf diesem Handy.")}
-    ${group("Über diese App", `<div class="cell"><span class="grow">Version</span><span class="val">1.0 (Web-App)</span></div><div class="cell"><span class="footnote">Keine Werbung, kein Tracking, keine Konten, keine kostenpflichtigen Dienste. Die Texterkennung stammt aus dem freien Projekt Tesseract. ${SYNC_ON ? "Der Abgleich läuft über Supabase (kostenloser Tarif, Server in der EU (Irland))." : ""}</span></div>`)}`;
+    ${group("Über diese App", `<div class="cell"><span class="grow">Version</span><span class="val">1.0 (Web-App)</span></div><div class="cell"><span class="footnote">Keine Werbung, kein Tracking, keine Konten, keine kostenpflichtigen Dienste. Die Texterkennung ohne Internet stammt aus dem freien Projekt Tesseract. ${SYNC_ON ? "Der Abgleich läuft über Supabase (kostenloser Tarif, Server in der EU (Irland))." : ""}</span></div>`)}`;
   return { title: "Einstellungen", body, pageCls: "grouped narrow" };
 }
 function dupsScreen() {
@@ -2132,7 +2132,7 @@ function captureSheet(sh) {
   if (sh.step === "intro") {
     return sheetFrame({ title: "Rezept aus Foto", left: cancelBtn(), cls: "short", pageCls: "narrow", body: `
       <div class="empty" style="padding:16px 0 4px">${ic("camera")}<p style="max-width:44ch">Fotografiere eine oder mehrere Rezeptseiten – aus einem Kochbuch, handschriftlich oder ausgedruckt. Du prüfst danach alle erkannten Angaben, bevor etwas gespeichert wird.</p></div>
-      <div class="card info">${ic("lock")}<span class="callout">Die Fotos werden <b>nur auf diesem Gerät</b> ausgewertet. Es wird nichts an fremde Server geschickt und es entstehen keine Kosten.</span></div>
+      ${PWA && SYNC_ON ? `<div class="card info">${ic("sparkles")}<span class="callout">Die Fotos liest eine <b>KI (Google Gemini)</b> – auch Handschrift, zwei Spalten, gedrehte Seiten und mehrere Rezepte pro Seite. Dafür gehen die Fotos an Google. Kostenlos. Ohne Internet liest das Handy selbst.</span></div>` : `<div class="card info">${ic("lock")}<span class="callout">Die Fotos werden <b>nur auf diesem Gerät</b> ausgewertet. Es wird nichts an fremde Server geschickt und es entstehen keine Kosten.</span></div>`}
       ${PWA ? `<button class="btn prom large" data-act="capCamera">${ic("camera")}Seite fotografieren</button>
       <button class="btn large" data-act="capPick">${ic("photo")}Fotos auswählen</button>
       <button class="btn" data-act="capPasteOnly">${ic("doc")}Text einfügen</button>
@@ -2146,13 +2146,13 @@ function captureSheet(sh) {
     return sheetFrame({ title: "Rezept aus Foto", left: cancelBtn(), cls: "short", pageCls: "narrow", body: `
       <div class="h3" style="margin-top:8px">Seiten (${sh.images.length})</div>
       <div class="row wrap" style="gap:10px">${sh.images.map((src, i) => `<div class="stack s4" style="width:120px"><img src="${src}" alt="Seite ${i + 1}" style="width:120px;height:160px;object-fit:cover;border-radius:10px"><button class="btn small danger" data-act="capRemove" data-i="${i}">Seite ${i + 1} entfernen</button></div>`).join("")}</div>
-      ${PWA ? `<div class="caption">Die Texterkennung läuft auf diesem Handy. Beim ersten Mal wird sie einmalig geladen (einige MB, Internet nötig).</div>` : `<div class="list"><div class="cell"><span class="grow stack s2"><span>KI auf dem Gerät verwenden</span><span class="caption">Apple Intelligence ist in der Vorschau nicht verfügbar – es wird die regelbasierte Erkennung genutzt.</span></span>${toggle("cap-ai", false, "noop", "disabled")}</div></div>`}
-      <button class="btn prom large" data-act="capRecognize" ${sh.images.length ? "" : "disabled"}>${ic("doc")}Text erkennen</button>
+      ${PWA ? `<div class="caption">${SYNC_ON ? "Mehrere Seiten auf einmal sind möglich. Die KI erkennt jedes Rezept einzeln – du prüfst sie danach nacheinander." : "Die Texterkennung läuft auf diesem Handy. Beim ersten Mal wird sie einmalig geladen (einige MB, Internet nötig)."}</div>` : `<div class="list"><div class="cell"><span class="grow stack s2"><span>KI auf dem Gerät verwenden</span><span class="caption">Apple Intelligence ist in der Vorschau nicht verfügbar – es wird die regelbasierte Erkennung genutzt.</span></span>${toggle("cap-ai", false, "noop", "disabled")}</div></div>`}
+      <button class="btn prom large" data-act="capRecognize" ${sh.images.length ? "" : "disabled"}>${ic(PWA && SYNC_ON ? "sparkles" : "doc")}${PWA && SYNC_ON ? "Rezepte erkennen" : "Text erkennen"}</button>
       ${PWA ? `<button class="btn" data-act="capCamera">${ic("camera")}Weitere Seite fotografieren</button>` : ""}
       <button class="btn" data-act="capPick">Andere Fotos wählen</button>` });
   }
   if (sh.step === "recognizing") {
-    return sheetFrame({ title: "Erkennung", cls: "short", pageCls: "narrow", body: `<div class="empty"><div class="spinner" role="status" aria-label="Text wird erkannt"></div><div class="h3">Text wird erkannt …</div><p id="ocr-status">${PWA && !sh.sample ? esc(sh.ocrStatus || "Wird vorbereitet …") : "Auf dem Gerät, ohne Internet."}</p>${PWA && !sh.sample ? `<div class="ocrbar"><i id="ocr-bar" style="width:${Math.round((sh.ocrProgress || 0) * 100)}%"></i></div>` : ""}</div>` });
+    return sheetFrame({ title: "Erkennung", cls: "short", pageCls: "narrow", body: `<div class="empty"><div class="spinner" role="status" aria-label="Text wird erkannt"></div><div class="h3">${sh.ai ? "Die KI liest die Seiten …" : "Text wird erkannt …"}</div><p id="ocr-status">${PWA && !sh.sample ? esc(sh.ocrStatus || "Wird vorbereitet …") : "Auf dem Gerät, ohne Internet."}</p>${PWA && !sh.sample ? `<div class="ocrbar"><i id="ocr-bar" style="width:${Math.round((sh.ocrProgress || 0) * 100)}%"></i></div>` : ""}</div>` });
   }
   if (sh.step === "paste") {
     return sheetFrame({ title: "Text eingeben", left: cancelBtn(), right: doneBtn("capPasteGo", "Weiter"), pageCls: "narrow", body: `
@@ -2164,15 +2164,22 @@ function captureSheet(sh) {
   const dr = sh.draft, cnt = captureCounts(dr);
   const flagCls = x => x.uncertainty ? (x.level === "uncertain" ? "flag-o" : "flag") : "";
   const photo = `<div class="photo-pane">${sh.images.map((src, i) => `<div class="caption row" style="gap:4px;padding:4px">${ic("photo")}Originalfoto Seite ${i + 1}</div><img src="${src}" alt="Originalfoto Seite ${i + 1}">`).join("")}${sh.ocr ? `<details style="margin-top:8px"><summary class="caption" style="cursor:pointer;padding:4px">Erkannter Rohtext</summary><div class="ocrline">${esc(sh.ocr)}</div></details>` : ""}</div>`;
+  const multi = sh.drafts && sh.drafts.length > 1;
+  const aiInfo = (dr.yieldText || (dr.notes && dr.notes.length) || (dr.aiUncertain && dr.aiUncertain.length)) ? `<div class="card stack s4">
+      ${dr.yieldText ? `<div><b style="font-weight:600">Menge laut Seite:</b> ${esc(dr.yieldText)}</div>` : ""}
+      ${dr.notes && dr.notes.length ? `<div class="stack s2"><b style="font-weight:600">Hinweise von der Seite</b>${dr.notes.map(n => `<span class="caption">${esc(n)}</span>`).join("")}<span class="caption">Werden als Notiz beim Rezept gespeichert.</span></div>` : ""}
+      ${dr.aiUncertain && dr.aiUncertain.length ? `<div class="stack s2" style="color:var(--orange)"><b style="font-weight:600">Die KI war unsicher bei</b>${dr.aiUncertain.map(n => `<span class="caption" style="color:var(--orange)">${esc(n)}</span>`).join("")}</div>` : ""}</div>` : "";
   const fields = `<div class="fields stack s14">
+    ${multi ? `<div class="card info">${ic("doc")}<span>Rezept <b>${sh.di + 1} von ${sh.drafts.length}</b> auf diesen Seiten${sh.drafts.length - sh.di - 1 ? ` – danach kommt „${esc(sh.drafts[sh.di + 1].title)}“` : ""}.</span></div>` : ""}
     ${cnt.unresolved + cnt.uncertain ? `<div class="card tint-orange info orange">${ic("warn")}<span>${cnt.unresolved} ungeklärt, ${cnt.uncertain} unsicher oder abweichend – direkt an den Feldern markiert.</span></div>` : `<div class="card info">${ic("check")}<span>Keine Auffälligkeiten erkannt – bitte trotzdem kurz mit dem Foto vergleichen.</span></div>`}
     <div class="list"><div class="cell ${dr.titleFlag ? "flag" : ""}"><label class="lbl" for="cap-title">Titel</label><input id="cap-title" value="${esc(dr.title)}" data-bind="draft.title"></div>
       <div class="cell ${dr.servFlag ? "flag" : ""}"><label class="lbl" for="cap-serv">Portionen</label><input id="cap-serv" inputmode="numeric" value="${dr.servings ?? ""}" placeholder="unbekannt" data-bind="draft.servings"></div>
       <div class="cell"><label class="lbl" for="cap-prep">Vorbereitung</label><input id="cap-prep" inputmode="numeric" value="${dr.prep ?? ""}" placeholder="unbekannt (Min.)" data-bind="draft.prep"></div>
       <div class="cell"><label class="lbl" for="cap-cook">Backen/Kochen</label><input id="cap-cook" inputmode="numeric" value="${dr.cook ?? ""}" placeholder="unbekannt (Min.)" data-bind="draft.cook"></div></div>
     ${dr.servFlag ? unc(dr.servFlag.msg, true) : ""}
+    ${aiInfo}
     <div class="h3">Zutaten (${dr.ingredients.length})</div>
-    <div class="list">${dr.ingredients.map((g, i) => `<div class="cell top ${flagCls(g)}" style="flex-direction:column;align-items:stretch;gap:4px"><input id="cap-ing-${i}" value="${esc(dr.lines[i])}" data-bind="draft.lines.${i}" aria-label="Zutat ${i + 1}">
+    <div class="list">${dr.ingredients.map((g, i) => `${g.group && (i === 0 || dr.ingredients[i - 1].group !== g.group) ? `<div class="cell caption" style="font-weight:600;text-transform:uppercase;letter-spacing:.03em">${esc(g.group)}</div>` : ""}<div class="cell top ${flagCls(g)}" style="flex-direction:column;align-items:stretch;gap:4px"><input id="cap-ing-${i}" value="${esc(dr.lines[i])}" data-bind="draft.lines.${i}" aria-label="Zutat ${i + 1}">
       ${g.uncertainty ? `<div class="row">${unc(g.uncertainty, g.level !== "uncertain")}<span class="grow"></span><button class="btn small" data-act="capConfirm" data-kind="ing" data-i="${i}">Bestätigen</button></div>` : ""}</div>`).join("")}</div>
     <div class="h3">Zubereitung (${dr.steps.length} Schritte)</div>
     <div class="list">${dr.steps.map((s, i) => `<div class="cell top ${flagCls(s)}" style="flex-direction:column;align-items:stretch;gap:4px"><textarea id="cap-step-${i}" data-bind="draft.steps.${i}.text" style="min-height:64px" aria-label="Schritt ${i + 1}">${esc(s.text)}</textarea>
@@ -2183,7 +2190,7 @@ function captureSheet(sh) {
     <div class="list"><div class="cell"><span class="grow">Originalfoto am Rezept speichern</span>${toggle("cap-keep", sh.keep, "capKeep")}</div></div>
     <div class="caption">Das Rezept ist für alle Haushaltsmitglieder sichtbar – ein gespeichertes Originalfoto ebenfalls. Ungeklärte Stellen bleiben im Rezept sichtbar markiert, bis du sie bestätigst oder korrigierst.</div>
   </div>`;
-  return sheetFrame({ title: "Erkanntes Rezept prüfen", left: `<button class="navbtn" data-act="capDiscard">Verwerfen</button>`, right: doneBtn("capSave", "Speichern"), cls: "wide", pageCls: "", body: `<div class="capture-split" style="padding-top:8px">${photo}${fields}</div>` });
+  return sheetFrame({ title: multi ? `Rezept ${sh.di + 1} von ${sh.drafts.length}` : "Erkanntes Rezept prüfen", left: `<button class="navbtn" data-act="capDiscard">${multi ? "Überspringen" : "Verwerfen"}</button>`, right: doneBtn("capSave", multi && sh.di < sh.drafts.length - 1 ? "Speichern, weiter" : "Speichern"), cls: "wide", pageCls: "", body: `<div class="capture-split" style="padding-top:8px">${photo}${fields}</div>` });
 }
 /* ================= Abgleich zwischen den Handys (Supabase, nur Web-App) =================
    Jedes Rezept, jeder Planeintrag, jeder Listeneintrag … ist ein eigener Datensatz.
@@ -2404,6 +2411,64 @@ function syncBoot() {
   addEventListener("online", () => syncSoon(0));
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncSoon(0); });
   setInterval(() => { if (document.visibilityState === "visible") syncSoon(0); }, 60000);
+}
+
+/* ================= KI-Erkennung (Google Gemini über die Supabase-Funktion „recognize“) ================= */
+function draftFromAi(rec) {
+  const ingredients = [];
+  // handschriftliches „d“ / „dk“ nach einer Zahl ist in österreichischen Rezepten Dekagramm – nur wenn die KI das so gemeldet hat
+  const dag = (rec.uncertain || []).some(u => /dag/i.test(u));
+  const fixUnit = l => dag ? l.replace(/^((?:ca\.\s*)?[\d½¼¾?,.\/–-]+)\s*dk?\s+/i, "$1 dag ") : l;
+  (rec.groups || []).forEach(g => (g.ingredients || []).forEach(line => { if (String(line).trim()) ingredients.push(parseIngredient(fixUnit(String(line).trim()), (g.name || "").trim())); }));
+  const steps = (rec.steps || []).filter(s => String(s).trim()).map(s => ({ id: uid(), text: String(s).trim(), doneness: null, uncertainty: null }));
+  const d = { title: (rec.title || "").trim() || "Unbenanntes Rezept", servings: Number.isInteger(rec.servings) ? rec.servings : null, prep: null, cook: null, ingredients, steps, warnings: [] };
+  const text = [d.title, rec.yield || "", ...ingredients.map(i => i.original), ...steps.map(s => s.text)].join("\n");
+  const issues = validateDraft(d, text);
+  return {
+    ...d, issues, suggestions: classify(d), accepted: [],
+    titleFlag: issues.find(i => i.field === "title"), servFlag: issues.find(i => i.field === "servings"),
+    lines: ingredients.map(i => i.original), origLines: ingredients.map(i => i.original),
+    yieldText: (rec.yield || "").trim(), notes: (rec.notes || []).map(String).filter(s => s.trim()), aiUncertain: (rec.uncertain || []).map(String).filter(s => s.trim()),
+    page: Number.isInteger(rec.page) ? rec.page : 0,
+  };
+}
+async function runAi(sh) {
+  const imgs = (sh.ocrImages && sh.ocrImages.length ? sh.ocrImages : sh.images) || [];
+  const status = t => { sh.ocrStatus = t; const el = document.getElementById("ocr-status"); if (el) el.textContent = t; };
+  try {
+    status(imgs.length > 1 ? `${imgs.length} Seiten werden gelesen …` : "Die Seite wird gelesen …");
+    await sbUser();
+    // etwas kleiner senden: schneller und schont das kostenlose Kontingent
+    const send = (await Promise.all(imgs.map(u => downscale(u, 1800)))).filter(Boolean);
+    let pct = 0; const tick = setInterval(() => { pct = Math.min(0.92, pct + 0.03); sh.ocrProgress = pct; const b = document.getElementById("ocr-bar"); if (b) b.style.width = Math.round(pct * 100) + "%"; }, 600);
+    const invoke = () => Promise.race([
+      sb.functions.invoke("recognize", { body: { images: send } }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("Zeitüberschreitung")), 150000)),
+    ]);
+    let { data, error } = await invoke();
+    if (error && error.context && error.context.status === 401) {
+      // abgelaufene oder ungültige Anmeldung: neu anmelden und einmal wiederholen
+      await sb.auth.signOut({ scope: "local" }).catch(() => {});
+      await sbUser();
+      ({ data, error } = await invoke());
+    }
+    clearInterval(tick);
+    if (topSheet() !== sh) return;
+    if (error) {
+      let msg = error.message || "";
+      try { const b = await error.context.json(); if (b && b.error) msg = b.error; } catch (e) { /* ohne Details */ }
+      throw new Error(msg);
+    }
+    const recs = (data && data.recipes) || [];
+    if (!recs.length) { sh.ai = false; sh.ocrFailed = "Die KI hat auf den Fotos kein Rezept gefunden. Versuche ein schärferes Foto oder füge den Text ein."; sh.step = "paste"; render(); return; }
+    sh.drafts = recs.map(draftFromAi); sh.di = 0; sh.draft = sh.drafts[0];
+    sh.ocr = ""; sh.step = "review"; render();
+    if (recs.length > 1) toast(`${recs.length} Rezepte erkannt – du prüfst sie nacheinander.`);
+  } catch (e) {
+    if (topSheet() !== sh) return;
+    toast(/Urheberrecht/.test(e.message || "") ? "Gedruckte Buchseiten schreibt die Google-KI nicht ab – das Handy liest die Seite selbst." : "KI nicht erreichbar (" + (e.message || "Fehler") + ") – das Handy liest selbst.", true);
+    sh.ai = false; render(); runOcr(sh);
+  }
 }
 /* ================= Navigation, Meldungen ================= */
 let toastTimer = null;
@@ -2870,7 +2935,7 @@ const A = {
   capPasteOnly() { const sh = topSheet(); sh.images = []; sh.sample = false; sh.ocrFailed = null; sh.step = "paste"; render(); },
   capRecognize() {
     const sh = topSheet(); sh.step = "recognizing"; sh.ocrStatus = ""; sh.ocrProgress = 0; render();
-    if (PWA && !sh.sample) { runOcr(sh); return; }
+    if (PWA && !sh.sample) { if (SYNC_ON && navigator.onLine !== false) { sh.ai = true; render(); runAi(sh); } else runOcr(sh); return; }
     setTimeout(() => {
       if (topSheet() !== sh) return;
       if (sh.sample) { sh.ocr = SAMPLE_OCR; sh.draft = buildDraft(SAMPLE_OCR); sh.step = "review"; }
@@ -2884,7 +2949,14 @@ const A = {
     sh.ocr = t; sh.draft = buildDraft(t); sh.step = "review"; render();
   },
   capConfirm(d) { const dr = topSheet().draft; const x = d.kind === "ing" ? dr.ingredients[+d.i] : dr.steps[+d.i]; x.uncertainty = null; x.level = null; render(); },
-  capDiscard() { alertBox("Entwurf verwerfen?", "Die erkannten Angaben gehen verloren.", [{ label: "Abbrechen" }, { label: "Verwerfen", style: "red", run: () => UI.sheets.pop() }]); },
+  capDiscard() {
+    const sh = topSheet();
+    if (sh.drafts && sh.drafts.length > 1) {
+      alertBox(`„${sh.draft.title}“ überspringen?`, "Dieses Rezept wird nicht gespeichert.", [{ label: "Abbrechen" }, { label: "Überspringen", style: "red", run: () => nextDraft(sh, false) }, { label: "Alle verwerfen", style: "red", run: () => UI.sheets.pop() }]);
+      return;
+    }
+    alertBox("Entwurf verwerfen?", "Die erkannten Angaben gehen verloren.", [{ label: "Abbrechen" }, { label: "Verwerfen", style: "red", run: () => UI.sheets.pop() }]);
+  },
   capSave() {
     const sh = topSheet(), dr = sh.draft;
     const ingOpen = dr.ingredients.filter((g, i) => g.uncertainty && g.level === "unresolved" && dr.lines[i] === dr.origLines[i]).length;
@@ -2894,6 +2966,11 @@ const A = {
     else doCapSave(sh);
   },
 };
+function nextDraft(sh, saved) {
+  if (sh.di >= sh.drafts.length - 1) { UI.sheets = UI.sheets.filter(x => x !== sh); render(); if (!saved) toast("Übersprungen."); return; }
+  sh.di++; sh.draft = sh.drafts[sh.di]; render();
+  const sc = document.querySelector(".sheet .scroll"); if (sc) sc.scrollTop = 0;
+}
 function doCapSave(sh) {
   const dr = sh.draft, r = blankRecipe();
   r.title = dr.title.trim() && dr.title !== "Unbenanntes Rezept" ? dr.title.trim() : "Rezept aus Foto";
@@ -2907,8 +2984,11 @@ function doCapSave(sh) {
   r.suggestions = dr.suggestions;
   r.source = { kind: "photo", title: "Foto vom " + fmt({ day: "numeric", month: "numeric", year: "numeric" }).format(new Date()), url: "" };
   r.art = /kuchen|torte|blech/.test(fold(r.title)) ? "cake" : "";
-  if (sh.keep && sh.images[0]) r.sourceImage = sh.images[0];
+  if (sh.keep && sh.images[dr.page || 0]) r.sourceImage = sh.images[dr.page || 0];
+  const extra = [dr.yieldText ? "Menge laut Seite: " + dr.yieldText : "", ...(dr.notes || [])].filter(Boolean).join("\n");
+  if (extra) r.notes = extra;
   saveRecipe(r, true);
+  if (sh.drafts && sh.di < sh.drafts.length - 1) { toast(`„${r.title}“ gespeichert.`); nextDraft(sh, true); return; }
   UI.sheets = UI.sheets.filter(x => x !== sh);
   if (UI.tab !== "recipes") UI.tab = "recipes";
   UI.stacks.recipes = isWide() ? [{ v: "detail", id: r.id }] : [{ v: "detail", id: r.id }];
