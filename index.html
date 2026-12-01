@@ -533,6 +533,10 @@ html.pwa-root, body.pwa { background: var(--bg); overscroll-behavior: none; }
 <input type="file" id="file-photo" accept="image/*" multiple hidden>
 <input type="file" id="file-camera" accept="image/*" capture="environment" hidden>
 <script>
+/* Öffentliche Zugangsdaten des Supabase-Projekts (dafür gedacht, in der App zu stehen; Schutz über Zugriffsrichtlinien) */
+window.__SB = { url: "https://srjszromdesrauutxszm.supabase.co", key: "sb_publishable_F5rDsy7jM47TRhMayABHFQ_RG1posJQ" };
+</script>
+<script>
 "use strict";
 /* PWA = installierbare Web-App (true) oder Vorschau mit Geräterahmen (false) */
 const PWA = !!window.__PWA;
@@ -1249,10 +1253,11 @@ let saveTimer = null;
 function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    if (PWA) { idbPut(S).catch(() => toast("Speichern fehlgeschlagen – ist der Speicher des Handys voll?", true)); return; }
+    if (PWA) { saveLocal(); if (typeof syncSoon === "function") syncSoon(); return; }
     try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { /* Speicher voll oder gesperrt */ }
   }, 120);
 }
+function saveLocal() { if (PWA) idbPut(S).catch(() => toast("Speichern fehlgeschlagen – ist der Speicher des Handys voll?", true)); }
 /* IndexedDB: großer, dauerhafter Speicher (localStorage hätte nur ca. 5 MB – zu wenig für Fotos) */
 function idbOpen() {
   return new Promise((res, rej) => {
@@ -1781,14 +1786,35 @@ function settingsScreen() {
     ${group("Vorschau", `<button class="cell btncell" data-act="resetPreview">Vorschau auf Anfang zurücksetzen</button>`, "Stellt die drei Beispielrezepte, den Plan und die Einkaufsliste wieder her.")}`;
   return { title: "Einstellungen", body, pageCls: "grouped narrow" };
 }
+function syncStatusCell() {
+  const st = UI.sync;
+  const map = {
+    ok: ["var(--green)", "Abgeglichen", st.at ? "Zuletzt " + relTime(st.at) : ""],
+    busy: ["var(--blue)", "Wird abgeglichen …", ""],
+    idle: ["var(--blue)", "Wird verbunden …", ""],
+    offline: ["var(--orange)", "Offline", "Änderungen werden übertragen, sobald wieder Internet da ist."],
+    error: ["var(--red)", "Abgleich gestört", st.err || ""],
+  }[st.state] || ["var(--label-3)", "Nicht verbunden", ""];
+  return `<div class="cell"><span class="ico" style="background:${map[0]}">${ic("sync")}</span><span class="grow stack s2"><span>${map[1]}</span>${map[2] ? `<span class="caption">${esc(map[2])}</span>` : ""}</span><button class="btn small" data-act="syncNow">Jetzt</button></div>`;
+}
 function householdScreenApp() {
   const meM = me();
-  const body = `
-    ${group("Haushalt", `<div class="cell"><input id="hh-name" value="${esc(S.household)}" data-input="householdName" aria-label="Name des Haushalts" placeholder="Name des Haushalts"></div>`)}
-    ${group("Profil", `<div class="cell"><label class="lbl" for="profile-name">Dein Name</label><input id="profile-name" value="${esc(meM.name)}" data-input="profileName" placeholder="Dein Name"></div>`, "Der Name erscheint im Verlauf der Änderungen.")}
-    ${group("Gemeinsam nutzen", `<div class="cell"><span class="ico" style="background:var(--orange)">${ic("sync")}</span><span class="grow stack s2"><span>Nur auf diesem Handy gespeichert</span><span class="caption">Der Abgleich zwischen den Handys ist noch nicht eingerichtet.</span></span></div>`, "Bis dahin bleiben alle Daten auf diesem Handy. Rezepte kannst du über „Teilen“ weitergeben und auf einem anderen Handy unter Einstellungen → Datei importieren übernehmen. Die Einkaufsliste lässt sich als Text teilen.")}
-    ${group("", navCell("push", "Verlauf der Änderungen", "history", "", `data-v="log"`) + navCell("push", "Doppelte Rezepte finden", "copy", "", `data-v="dups"`) + navCell("push", "Einstellungen und Datenschutz", "gear", "", `data-v="settings"`))}`;
-  return { title: "Haushalt", body, pageCls: "grouped narrow" };
+  const top = `${group("Haushalt", `<div class="cell"><input id="hh-name" value="${esc(S.household)}" data-input="householdName" aria-label="Name des Haushalts" placeholder="Name des Haushalts"></div>`)}
+    ${group("Profil", `<div class="cell"><label class="lbl" for="profile-name">Dein Name</label><input id="profile-name" value="${esc(meM.name)}" data-input="profileName" placeholder="Dein Name"></div>`, "Der Name erscheint bei den anderen im Verlauf, z. B. „" + esc(meM.name) + " hat Milch abgehakt“.")}`;
+  const tools = group("", navCell("push", "Verlauf der Änderungen", "history", "", `data-v="log"`) + navCell("push", "Doppelte Rezepte finden", "copy", "", `data-v="dups"`) + navCell("push", "Einstellungen und Datenschutz", "gear", "", `data-v="settings"`));
+  let shared;
+  if (!SYNC_ON) {
+    shared = group("Gemeinsam nutzen", `<div class="cell"><span class="ico" style="background:var(--orange)">${ic("sync")}</span><span class="grow stack s2"><span>Nur auf diesem Handy gespeichert</span><span class="caption">Der Abgleich zwischen den Handys ist noch nicht eingerichtet.</span></span></div>`, "Bis dahin bleiben alle Daten auf diesem Handy.");
+  } else if (!S.sync) {
+    shared = group("Gemeinsam nutzen", `<button class="cell btncell indent" data-act="syncCreate"><span class="ico">${ic("people")}</span>Gemeinsamen Haushalt erstellen</button><button class="cell btncell indent" data-act="syncJoinOpen"><span class="ico">${ic("personplus")}</span>Mit Einladungscode beitreten</button>${UI.sync.state === "error" || UI.sync.state === "offline" ? syncStatusCell() : ""}`,
+      "Erstelle einen Haushalt und lade die anderen per Link ein. Danach sehen alle dieselben Rezepte, Pläne und Listen – Änderungen erscheinen sofort auf allen Handys. Es braucht kein Konto: Jedes Handy wird über den Einladungscode Mitglied.");
+  } else {
+    const members = S.members.map(m => `<div class="cell"><span class="ico" style="background:${m.role === "owner" ? "var(--accent)" : "var(--purple)"};border-radius:50%">${esc((m.name || "?").slice(0, 1).toUpperCase())}</span><span class="grow stack s2"><span>${esc(m.name)}${m.id === meM.id ? ` <span class="caption">(du)</span>` : ""}</span><span class="caption">${m.role === "owner" ? "Hat den Haushalt erstellt" : "Mitglied"}</span></span></div>`).join("");
+    shared = group("Mitglieder", members + `<button class="cell btncell indent" data-act="syncInvite"><span class="ico">${ic("personplus")}</span>Jemanden einladen</button>`, `Einladungscode: <b class="tnum">${esc(prettyCode(S.sync.code))}</b>. Wer den Code oder Link hat, kann beitreten – teile ihn nur mit deinem Haushalt.`)
+      + group("Abgleich", syncStatusCell(), "Alles im Haushalt ist für alle Mitglieder sichtbar und bearbeitbar. Die Daten liegen verschlüsselt übertragen bei Supabase (Server in der EU (Irland)) und auf jedem Handy. Ohne Internet arbeitest du normal weiter.")
+      + group("", `<button class="cell destructive" data-act="syncLeaveAsk">Haushalt verlassen</button>`, "Deine Daten bleiben auf diesem Handy. Die anderen behalten alles.");
+  }
+  return { title: "Haushalt", body: top + shared + tools, pageCls: "grouped narrow" };
 }
 function settingsScreenApp() {
   const st = S.settings;
@@ -1796,8 +1822,8 @@ function settingsScreenApp() {
     ${group("Fotos und Texterkennung", `<div class="cell"><span class="grow">Originalfotos am Rezept speichern</span>${toggle("t-src", st.storeSourceImages, "storeSrc")}</div><div class="cell"><span class="grow">Texterkennung</span><span class="val">auf diesem Handy</span></div><div class="cell"><span class="grow">Rezept aufteilen</span><span class="val">regelbasiert</span></div>`, "Fotos werden direkt auf dem Handy gelesen und nicht hochgeladen. Beim ersten Scan lädt die App einmalig die deutsche Texterkennung (Tesseract, einige MB) aus dem Internet. Danach ist sie gespeichert.")}
     ${group("Erinnerungen", `<div class="cell"><span class="grow footnote" style="padding:0">Erinnerungen an Mahlzeiten und den Einkauf gibt es in der Web-App nicht – dafür bräuchte es einen eigenen Server.</span></div>`)}
     ${group("Deine Daten", `<button class="cell btncell indent" data-act="exportAll"><span class="ico">${ic("share")}</span>Alle Daten sichern (Datei)</button><button class="cell btncell indent" data-act="importJson"><span class="ico">${ic("import")}</span>Datei importieren</button><button class="cell btncell indent" data-act="removeSamples"><span class="ico">${ic("sparkles")}</span>Beispielrezepte entfernen</button><button class="cell btncell indent" data-act="restoreSamples"><span class="ico">${ic("history")}</span>Beispielrezepte wiederherstellen</button>`, "Alle Daten liegen im Speicher dieses Handys. Sichere sie ab und zu, z. B. in der Dateien-App. Die Sicherung enthält Rezepte (auch im schema.org-Format), Speiseplan und Einkaufsliste.")}
-    ${group("", `<button class="cell destructive" data-act="deleteAll">Alle Daten löschen</button>`, "Löscht alle Rezepte, Pläne und Listen auf diesem Handy.")}
-    ${group("Über diese App", `<div class="cell"><span class="grow">Version</span><span class="val">1.0 (Web-App)</span></div><div class="cell"><span class="footnote">Keine Werbung, kein Tracking, keine Konten, keine kostenpflichtigen Dienste. Die Texterkennung stammt aus dem freien Projekt Tesseract.</span></div>`)}`;
+    ${group("", `<button class="cell destructive" data-act="deleteAll">Alle Daten löschen</button>`, S.sync ? "Löscht alle Rezepte, Pläne und Listen – auch bei allen Mitgliedern des Haushalts." : "Löscht alle Rezepte, Pläne und Listen auf diesem Handy.")}
+    ${group("Über diese App", `<div class="cell"><span class="grow">Version</span><span class="val">1.0 (Web-App)</span></div><div class="cell"><span class="footnote">Keine Werbung, kein Tracking, keine Konten, keine kostenpflichtigen Dienste. Die Texterkennung stammt aus dem freien Projekt Tesseract. ${SYNC_ON ? "Der Abgleich läuft über Supabase (kostenloser Tarif, Server in der EU (Irland))." : ""}</span></div>`)}`;
   return { title: "Einstellungen", body, pageCls: "grouped narrow" };
 }
 function dupsScreen() {
@@ -1971,6 +1997,12 @@ const SHEETS = {
       ${PWA ? `<div class="stack s6" style="margin-top:8px"><button class="btn prom block" data-act="shareNative" data-kind="recipeText" data-id="${r.id}">${ic("share")}Als Text teilen …</button><button class="btn block" data-act="shareNative" data-kind="recipeFile" data-id="${r.id}">${ic("doc")}Als Datei teilen (zum Importieren) …</button></div>` : `<div class="footnote" style="margin-top:8px">In der App öffnet sich hier das iOS-Teilen-Menü (Nachrichten, Mail, AirDrop …). In der Vorschau kannst du den Inhalt kopieren.</div>`}
       <div class="stack s6"><div class="sechead"><div class="h3">Als Text</div><button class="btn small" data-act="copy" data-src="share-text">${ic("copy")}Kopieren</button></div><pre class="codebox" id="share-text">${esc(recipeText(r))}</pre></div>
       <div class="stack s6"><div class="sechead"><div class="h3">Als Datei (schema.org-JSON)</div><button class="btn small" data-act="copy" data-src="share-json">${ic("copy")}Kopieren</button></div><pre class="codebox" id="share-json">${esc(JSON.stringify({ ...toSchema(r), "x-rezeptbuch": { ...r, photo: null, sourceImage: null } }, null, 2))}</pre></div>` });
+  },
+  join(sh) {
+    return sheetFrame({ title: "Haushalt beitreten", left: cancelBtn(), right: doneBtn("syncJoinGo", "Beitreten"), cls: "short", pageCls: "narrow", body: `
+      <div class="footnote" style="margin-top:8px">Gib den Einladungscode ein, den du bekommen hast – oder öffne einfach den Einladungslink.</div>
+      <div class="list"><div class="cell"><label class="lbl" for="join-code">Code</label><input id="join-code" data-bind="code" value="${esc(sh.code || "")}" placeholder="z. B. 3F9A2-C71BE" autocapitalize="characters" autocomplete="off" spellcheck="false"></div></div>
+      <div class="caption">Deine Rezepte auf diesem Handy kommen in den Haushalt dazu. Beispielrezepte, die der Haushalt schon hat, werden nicht doppelt übernommen.</div>` });
   },
   export(sh) {
     return sheetFrame({ title: sh.title || "Export", right: doneBtn("closeSheet"), pageCls: "narrow", body: `${PWA ? `<div class="stack s6" style="margin-top:8px"><button class="btn prom block" data-act="shareNative" data-kind="${sh.file ? "exportFile" : "exportText"}">${ic("share")}${sh.file ? "Als Datei sichern oder teilen …" : "Teilen …"}</button></div>` : `<div class="footnote" style="margin-top:8px">${esc(sh.hint || "In der App entsteht eine JSON-Datei, die du sichern oder teilen kannst. Hier kannst du den Inhalt kopieren.")}</div>`}
@@ -2152,6 +2184,226 @@ function captureSheet(sh) {
     <div class="caption">Das Rezept ist für alle Haushaltsmitglieder sichtbar – ein gespeichertes Originalfoto ebenfalls. Ungeklärte Stellen bleiben im Rezept sichtbar markiert, bis du sie bestätigst oder korrigierst.</div>
   </div>`;
   return sheetFrame({ title: "Erkanntes Rezept prüfen", left: `<button class="navbtn" data-act="capDiscard">Verwerfen</button>`, right: doneBtn("capSave", "Speichern"), cls: "wide", pageCls: "", body: `<div class="capture-split" style="padding-top:8px">${photo}${fields}</div>` });
+}
+/* ================= Abgleich zwischen den Handys (Supabase, nur Web-App) =================
+   Jedes Rezept, jeder Planeintrag, jeder Listeneintrag … ist ein eigener Datensatz.
+   Geändert wird nur, was sich wirklich geändert hat. Gleichzeitige Änderungen an
+   verschiedenen Einträgen gehen nie verloren; am selben Eintrag gewinnt die zuletzt gesendete. */
+const SB_CONF = window.__SB || null;
+const SYNC_ON = PWA && !!(SB_CONF && SB_CONF.url && SB_CONF.key);
+const SB_LIB = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js";
+const SYNC_KINDS = {
+  recipe: { get: () => S.recipes, set: a => S.recipes = a },
+  plan: { get: () => S.plan, set: a => S.plan = a },
+  shopping: { get: () => S.shopping, set: a => S.shopping = a },
+  pantry: { get: () => S.pantry, set: a => S.pantry = a },
+  template: { get: () => S.templates, set: a => S.templates = a },
+  log: { get: () => S.log, set: a => S.log = a },
+  member: { get: () => S.members, set: a => S.members = a },
+  meta: { get: () => [{ id: "household", name: S.household }], set: a => { if (a[0]) S.household = a[0].name; } },
+};
+let sb = null, sbChannel = null, syncTimer = null, syncBusy = false, syncAgain = false;
+UI.sync = { state: SYNC_ON ? "idle" : "off", at: null, err: "" };
+
+function hashOf(o) { const s = JSON.stringify(o); let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + ":" + s.length; }
+function loadScript(src) {
+  return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.async = true; s.onload = res; s.onerror = () => rej(new Error("offline")); document.head.appendChild(s); });
+}
+function setSync(state, err = "") {
+  UI.sync.state = state; UI.sync.err = err;
+  if (state === "ok") UI.sync.at = Date.now();
+  if (UI.tab === "household" && !UI.sheets.length && !UI.dialog) render();
+}
+const syncErrText = e => {
+  const m = (e && (e.message || e.error_description || e.msg)) || String(e || "");
+  if (/fetch|network|offline|Failed/i.test(m) || navigator.onLine === false) return "Keine Verbindung – Änderungen werden später übertragen.";
+  if (/anonymous/i.test(m)) return "Anonyme Anmeldung ist im Supabase-Projekt nicht eingeschaltet.";
+  return m;
+};
+
+async function sbClient() {
+  if (sb) return sb;
+  if (!window.supabase) await loadScript(SB_LIB);
+  sb = window.supabase.createClient(SB_CONF.url, SB_CONF.key, { auth: { persistSession: true, autoRefreshToken: true, storageKey: "rezeptbuch-auth" } });
+  return sb;
+}
+async function sbUser() {
+  const c = await sbClient();
+  const { data } = await c.auth.getSession();
+  if (data && data.session) return data.session.user;
+  const r = await c.auth.signInAnonymously();
+  if (r.error) throw r.error;
+  return r.data.user;
+}
+
+/* Lokale Einträge als Datensätze */
+function localEntities() {
+  const out = new Map();
+  for (const [kind, k] of Object.entries(SYNC_KINDS)) for (const e of k.get() || []) if (e && e.id != null) out.set(kind + "\u0001" + e.id, { kind, id: String(e.id), data: e });
+  return out;
+}
+function applyRemote(rows) {
+  const h = S.sync.h, local = localEntities();
+  let changed = false;
+  for (const row of rows) {
+    const key = row.kind + "\u0001" + row.id, kind = SYNC_KINDS[row.kind];
+    if (!kind) continue;
+    const mine = local.get(key);
+    const dirty = mine && h[key] !== hashOf(mine.data);
+    if (dirty) continue; // eigene, noch nicht gesendete Änderung behalten – sie wird gleich gesendet
+    const arr = (kind.get() || []).slice();
+    const i = arr.findIndex(e => String(e.id) === row.id);
+    if (row.deleted) {
+      if (i >= 0) { arr.splice(i, 1); kind.set(arr); changed = true; }
+      delete h[key];
+    } else if (row.data) {
+      const nh = hashOf(row.data);
+      if (i < 0) { arr.push(row.data); kind.set(arr); changed = true; }
+      else if (hashOf(arr[i]) !== nh) { arr[i] = row.data; kind.set(arr); changed = true; }
+      h[key] = nh;
+    }
+  }
+  if (changed) {
+    S.log.sort((a, b) => b.at - a.at); if (S.log.length > 200) S.log.length = 200;
+    if (!S.members.some(m => m.id === S.device)) S.members.push({ id: S.device, name: "Ich", role: "member" });
+  }
+  return changed;
+}
+
+async function pullAll() {
+  const c = await sbClient(), sy = S.sync;
+  const since = sy.last ? new Date(new Date(sy.last).getTime() - 10000).toISOString() : "1970-01-01T00:00:00Z";
+  let from = 0, max = sy.last, changed = false;
+  for (;;) {
+    const { data, error } = await c.from("items").select("kind,id,data,deleted,updated_at").eq("household_id", sy.hid).gt("updated_at", since).order("updated_at").range(from, from + 499);
+    if (error) throw error;
+    if (S.sync !== sy) return false;
+    if (applyRemote(data)) changed = true;
+    data.forEach(r => { if (!max || r.updated_at > max) max = r.updated_at; });
+    if (data.length < 500) break;
+    from += 500;
+  }
+  sy.last = max;
+  return changed;
+}
+async function pushAll() {
+  const c = await sbClient(), sy = S.sync, h = sy.h, local = localEntities(), rows = [], hashes = {};
+  for (const [key, e] of local) { const nh = hashOf(e.data); if (h[key] !== nh) { rows.push({ household_id: sy.hid, kind: e.kind, id: e.id, data: e.data, deleted: false }); hashes[key] = nh; } }
+  for (const key of Object.keys(h)) if (!local.has(key)) { const [kind, id] = key.split("\u0001"); rows.push({ household_id: sy.hid, kind, id, data: null, deleted: true }); hashes[key] = null; }
+  for (let i = 0; i < rows.length; i += 100) {
+    const { error } = await c.from("items").upsert(rows.slice(i, i + 100), { onConflict: "household_id,kind,id" });
+    if (error) throw error;
+  }
+  if (S.sync !== sy) return;
+  for (const [key, v] of Object.entries(hashes)) { if (v === null) delete h[key]; else h[key] = v; }
+}
+
+async function syncRun() {
+  if (!SYNC_ON || !S.sync || !S.sync.hid) return;
+  if (syncBusy) { syncAgain = true; return; }
+  syncBusy = true;
+  try {
+    if (UI.sync.state !== "ok") setSync("busy");
+    await sbUser();
+    const changed = await pullAll();
+    await pushAll();
+    saveLocal();
+    ensureLive();
+    UI.sync.state = "ok"; UI.sync.at = Date.now(); UI.sync.err = "";
+    if (changed || UI.tab === "household") render();
+  } catch (e) {
+    setSync(navigator.onLine === false ? "offline" : "error", syncErrText(e));
+  } finally {
+    syncBusy = false;
+    if (syncAgain) { syncAgain = false; syncSoon(200); }
+  }
+}
+function syncSoon(ms = 800) {
+  if (!SYNC_ON || !S.sync || !S.sync.hid) return;
+  clearTimeout(syncTimer); syncTimer = setTimeout(syncRun, ms);
+}
+function ensureLive() {
+  if (sbChannel || !sb || !S.sync) return;
+  sbChannel = sb.channel("haushalt-" + S.sync.hid)
+    .on("postgres_changes", { event: "*", schema: "public", table: "items", filter: "household_id=eq." + S.sync.hid }, () => syncSoon(300))
+    .subscribe();
+}
+function stopLive() { if (sbChannel && sb) sb.removeChannel(sbChannel); sbChannel = null; }
+
+/* Haushalt erstellen, beitreten, verlassen */
+async function becomeMember(user, role) {
+  const name = (me() && me().name) || "Ich";
+  S.device = user.id;
+  S.members = S.members.filter(m => m.id === user.id || !/^m\d$/.test(m.id));
+  if (!S.members.some(m => m.id === user.id)) S.members.push({ id: user.id, name: name === "Ich" ? "Ich" : name, role });
+}
+async function syncCreate() {
+  try {
+    setSync("busy");
+    const user = await sbUser();
+    const { data, error } = await sb.rpc("create_household");
+    if (error) throw error;
+    await becomeMember(user, "owner");
+    S.sync = { hid: data.id, code: data.code, last: null, h: {} };
+    log("Haushalt", "hat den gemeinsamen Haushalt erstellt");
+    saveLocal(); await syncRun();
+    toast("Gemeinsamer Haushalt erstellt. Lade jetzt die anderen ein.");
+  } catch (e) { setSync("error", syncErrText(e)); toast("Erstellen hat nicht geklappt: " + syncErrText(e), true); }
+}
+async function syncJoin(code) {
+  try {
+    setSync("busy");
+    const user = await sbUser();
+    const { data, error } = await sb.rpc("join_household", { code });
+    if (error) throw error;
+    await becomeMember(user, "member");
+    S.sync = { hid: data.id, code: data.code, last: null, h: {} };
+    // Name des Haushalts kommt vom Haushalt, nicht vom beitretenden Handy
+    S.sync.h["meta\u0001household"] = hashOf({ id: "household", name: S.household });
+    // Beispielrezepte nicht doppelt mitbringen, wenn der Haushalt sie schon hat
+    const { data: rec } = await sb.from("items").select("id,data").eq("household_id", data.id).eq("kind", "recipe").eq("deleted", false);
+    const titles = new Set((rec || []).map(r => r.data && r.data.title));
+    S.recipes = S.recipes.filter(r => !(r.sample && titles.has(r.title)));
+    log("Haushalt", "ist dem Haushalt beigetreten");
+    saveLocal(); await syncRun();
+    UI.sheets = UI.sheets.filter(s => s.v !== "join"); render();
+    toast(`Willkommen im Haushalt „${S.household}“.`);
+  } catch (e) {
+    setSync("error", syncErrText(e));
+    toast(/ungültig/i.test(syncErrText(e)) ? "Dieser Einladungscode ist ungültig." : "Beitreten hat nicht geklappt: " + syncErrText(e), true);
+  }
+}
+async function syncLeave() {
+  const sy = S.sync; if (!sy) return;
+  try {
+    const user = await sbUser();
+    // eigenen Eintrag aus der Mitgliederliste der anderen entfernen
+    await sb.from("items").upsert({ household_id: sy.hid, kind: "member", id: user.id, data: null, deleted: true }, { onConflict: "household_id,kind,id" });
+    const { error } = await sb.from("members").delete().eq("household_id", sy.hid).eq("user_id", user.id);
+    if (error) throw error;
+  } catch (e) { toast("Austreten hat nicht geklappt: " + syncErrText(e), true); return; }
+  stopLive();
+  S.sync = null;
+  S.members = S.members.filter(m => m.id === S.device).map(m => ({ ...m, role: "owner" }));
+  saveLocal(); setSync("idle"); render();
+  toast("Du hast den Haushalt verlassen. Deine Daten bleiben auf diesem Handy.");
+}
+const inviteLink = () => location.origin + location.pathname + "?join=" + encodeURIComponent(S.sync.code);
+const prettyCode = c => (c || "").replace(/(.{5})(?=.)/g, "$1-");
+
+function syncBoot() {
+  if (!SYNC_ON) return;
+  const params = new URLSearchParams(location.search), code = params.get("join");
+  if (code) {
+    history.replaceState(null, "", location.pathname);
+    if (S.sync && S.sync.code === code.toUpperCase()) toast("Du bist schon Mitglied dieses Haushalts.");
+    else alertBox("Einem Haushalt beitreten?", `Mit dem Code ${prettyCode(code.toUpperCase())} wirst du Mitglied. Deine Rezepte auf diesem Handy kommen dazu, und ab dann seht ihr alle dasselbe.${S.sync ? " Du verlässt dafür deinen bisherigen Haushalt nicht automatisch – tritt dort vorher aus." : ""}`,
+      [{ label: "Abbrechen" }, { label: "Beitreten", style: "bold", run: () => { if (S.sync) toast("Bitte zuerst den bisherigen Haushalt verlassen (Haushalt → Haushalt verlassen).", true); else syncJoin(code); } }]);
+  }
+  if (S.sync && S.sync.hid) syncSoon(0);
+  addEventListener("online", () => syncSoon(0));
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncSoon(0); });
+  setInterval(() => { if (document.visibilityState === "visible") syncSoon(0); }, 60000);
 }
 /* ================= Navigation, Meldungen ================= */
 let toastTimer = null;
@@ -2495,6 +2747,12 @@ const A = {
   },
   notifSettings() { S.settings.notif = "unknown"; save(); toast("In der App öffnen sich die iOS-Einstellungen. Die Vorschau fragt beim nächsten Einschalten erneut."); },
   exportAll() { UI.sheets.push({ v: "export", text: exportAll(), file: "rezeptbuch-sicherung-" + iso(today0()) + ".json", title: PWA ? "Daten sichern" : undefined }); render(); },
+  syncCreate() { syncCreate(); },
+  syncJoinOpen() { UI.sheets.push({ v: "join", code: "" }); render(); },
+  syncJoinGo() { const c = (topSheet().code || "").replace(/[^0-9A-Za-z]/g, ""); if (c.length < 6) { toast("Bitte den ganzen Code eingeben.", true); return; } syncJoin(c); },
+  syncInvite() { shareOut({ title: "Einladung zu unserem Rezeptbuch", text: `Komm in unseren Rezeptbuch-Haushalt „${S.household}“: ${inviteLink()}\n\nOder in der App unter Haushalt → „Mit Einladungscode beitreten“: ${prettyCode(S.sync.code)}` }); },
+  syncLeaveAsk() { alertBox("Haushalt verlassen?", "Du siehst danach keine Änderungen der anderen mehr. Deine Daten bleiben auf diesem Handy.", [{ label: "Abbrechen" }, { label: "Verlassen", style: "red", run: () => syncLeave() }]); },
+  syncNow() { if (S.sync) syncSoon(0); else toast("Noch kein gemeinsamer Haushalt."); },
   shareNative(d) {
     const sh = topSheet();
     if (d.kind === "recipeText") { const r = recipeById(d.id); shareOut({ title: r.title, text: recipeText(r) }); }
@@ -2948,9 +3206,10 @@ function bindStage() {
     let seen = false; try { seen = localStorage.getItem("rezeptbuch-install-hint") === "1"; } catch (e) { }
     if (!standalone && !seen) {
       try { localStorage.setItem("rezeptbuch-install-hint", "1"); } catch (e) { }
-      alertBox("Als App installieren", "Tippe in Safari auf „Teilen“ (Quadrat mit Pfeil) und dann auf „Zum Home-Bildschirm“. Danach startet Rezeptbuch wie eine App im Vollbild und funktioniert auch ohne Internet. (Android: Menü ⋮ → „App installieren“.)", [{ label: "Verstanden", style: "bold" }]);
+      if (!new URLSearchParams(location.search).get("join")) alertBox("Als App installieren", "Tippe in Safari auf „Teilen“ (Quadrat mit Pfeil) und dann auf „Zum Home-Bildschirm“. Danach startet Rezeptbuch wie eine App im Vollbild und funktioniert auch ohne Internet. (Android: Menü ⋮ → „App installieren“.)", [{ label: "Verstanden", style: "bold" }]);
     }
   }
+  if (PWA) syncBoot();
   setInterval(() => { const st = document.querySelectorAll("#app .status .tnum"); const t = F_TIME.format(new Date()); st.forEach(s => s.textContent = t); }, 15000);
 })();
 </script>
