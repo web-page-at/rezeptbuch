@@ -834,6 +834,13 @@ const UNIT_TABLE = [
   ["bund", "Bund"], ["packung", "Packung"], ["packungen", "Packung"], ["pck", "Packung"], ["pck.", "Packung"], ["becher", "Becher"],
   ["tasse", "Tasse"], ["tassen", "Tasse"], ["scheibe", "Scheibe"], ["scheiben", "Scheibe"], ["handvoll", "Handvoll"], ["glas", "Glas"],
   ["zweig", "Zweig"], ["zweige", "Zweig"], ["blatt", "Blatt"], ["blatter", "Blatt"],
+  ["p.", "Packung"], ["pkg", "Packung"], ["pkg.", "Packung"], ["pkt", "Packung"], ["pkt.", "Packung"], ["päckchen", "Packung"], ["packchen", "Packung"], ["pck.", "Packung"],
+  ["gr", "g"], ["gr.", "g"], ["grm", "g"], ["ltr", "l"], ["ltr.", "l"], ["pfd", "Pfund"], ["pfd.", "Pfund"], ["pfund", "Pfund"],
+  ["stamperl", "Stamperl"], ["schuss", "Schuss"], ["msp.", "Msp."], ["messerspitze", "Msp."],
+  // englische Rezepte (Karten, Webseiten)
+  ["cup", "Tasse"], ["cups", "Tasse"], ["c", "Tasse"], ["c.", "Tasse"], ["tbsp", "EL"], ["tbsp.", "EL"], ["tablespoon", "EL"], ["tablespoons", "EL"],
+  ["tsp", "TL"], ["tsp.", "TL"], ["teaspoon", "TL"], ["teaspoons", "TL"], ["lb", "lb"], ["lb.", "lb"], ["lbs", "lb"], ["lbs.", "lb"], ["pound", "lb"], ["pounds", "lb"],
+  ["oz", "oz"], ["oz.", "oz"], ["ounce", "oz"], ["ounces", "oz"], ["pinch", "Prise"], ["dash", "Prise"], ["can", "Dose"], ["cans", "Dose"],
 ];
 const UNIT_MAP = new Map(UNIT_TABLE);
 const PLURAL = { Prise: "Prisen", Dose: "Dosen", Zehe: "Zehen", Packung: "Packungen", Tasse: "Tassen", Scheibe: "Scheiben", Zweig: "Zweige", Blatt: "Blätter" };
@@ -936,6 +943,7 @@ const CONV = {
   g: [["kg", 0.001, true], ["dag", 0.1, true], ["ml", null, false]], dag: [["g", 10, true]], kg: [["g", 1000, true]], mg: [["g", 0.001, true]],
   ml: [["l", 0.001, true], ["EL", 1 / 15, false], ["TL", 1 / 5, false], ["g", null, false]], l: [["ml", 1000, true]], cl: [["ml", 10, true]], dl: [["ml", 100, true]],
   EL: [["ml", 15, false], ["TL", 3, false]], TL: [["ml", 5, false], ["EL", 1 / 3, false]], Tasse: [["ml", 240, false]],
+  lb: [["g", 453.6, true]], oz: [["g", 28.35, true]], Pfund: [["g", 500, true]],
 };
 function convTargets(unit) { return CONV[unit] || []; }
 
@@ -1251,14 +1259,22 @@ function parseRecipeChunk(lines) {
     if (m && r.servings == null) r.servings = +m[1];
     if (!r.yield) r.yield = l.replace(/^zutaten\s*/i, "").trim() || l;
   };
+  const isLabelNote = l => /^[A-Za-zÄÖÜäöü][A-Za-zÄÖÜäöüß ]{2,28}:(\s|$)/.test(l) && !looksIngLine(l) && !RX_ING_HEAD.test(l) && !RX_STEP_HEAD.test(l);
   for (const raw of lines) {
+    // Spaltenwechsel aus der Handy-Erkennung: rechts neben den Zutaten steht die Zubereitung
+    if (raw === "\u0002") { if (mode === "ing" || mode === "head") mode = "steps"; lastWas = null; continue; }
+    // neuer Abschnitt links: geht die Zutatenliste weiter, wieder zu den Zutaten
+    if (raw === "\u0003") { if (mode === "steps" && r.groups.length + group.ingredients.length > 0) mode = "ing"; lastWas = null; continue; }
     const l = raw.replace(/\s+/g, " ").trim();
     if (!l) continue;
+    const letters = (l.match(/[A-Za-zÄÖÜäöüß]/g) || []).length;
+    if (!/\d/.test(l) && (letters < l.replace(/\s/g, "").length * 0.6 || /[£§_—|~]/.test(l) || l.length <= 3 || !/[A-Za-zÄÖÜäöüß]{3}/.test(l))) continue; // Striche, Schmuck, Bildreste
     if (RX_ING_HEAD.test(l)) { if (/\d/.test(l)) takeYield(l); mode = "ing"; lastWas = null; continue; }
     if (RX_STEP_HEAD.test(l)) { mode = "steps"; lastWas = null; continue; }
-    if (RX_META.test(l) || /^\d+\s*-?\s*fach(e)?(\s+menge)?\.?$/i.test(l)) { r.notes.push(l); lastWas = "note"; continue; }
+    if (RX_META.test(l) || (mode !== "head" && isLabelNote(l)) || /^\d+\s*-?\s*fach(e)?(\s+menge)?\.?$/i.test(l)) { r.notes.push(l); lastWas = "note"; continue; }
     if (/^(?:ca\.\s*)?\d+\s*(stück|stk\.?|portionen|personen)\.?$/i.test(l)) { takeYield(l); continue; }
-    if (lastWas === "note" && /^[a-zäöü(0-9]/.test(l) && !looksIngLine(l)) { addTo(r.notes, l); continue; }
+    if (lastWas === "note" && !RX_BULLET.test(l) && /:$/.test(r.notes[r.notes.length - 1])) { addTo(r.notes, l); continue; }
+    if (lastWas === "note" && !RX_BULLET.test(l) && !looksIngLine(l) && (/^[a-zäöü(]/.test(l) || /[:,]$/.test(r.notes[r.notes.length - 1]) || (l.length < 40 && !/[.!]$/.test(r.notes[r.notes.length - 1])))) { addTo(r.notes, l); continue; }
     if (mode === "head") {
       if (!r.title) { r.title = isCaps(l) ? niceCase(l) : l; continue; }
       if (isCaps(l) && !/\d/.test(l) && r.title.length + l.length < 70) { r.title += " " + niceCase(l); continue; }
@@ -1266,16 +1282,24 @@ function parseRecipeChunk(lines) {
       mode = looksIngLine(l) ? "ing" : (RX_BULLET.test(l) || looksSentence(l) ? "steps" : "ing");
     }
     if (mode === "ing") {
-      if (RX_BULLET.test(l) || RX_NUMSTEP.test(l) || looksSentence(l) || /\d\s*°|\bmin\b|minuten|grad/i.test(l)) { mode = "steps"; }
-      else if (isGroupLine(l)) { pushGroup(); group = { name: niceCase(l.replace(/:$/, "")), ingredients: [] }; lastWas = "group"; continue; }
+      if (RX_BULLET.test(l) || RX_NUMSTEP.test(l) || looksSentence(l) || (/\d\s*°|\bmin\b|minuten|grad/i.test(l) && !looksIngLine(l)) || (l.length > 48 && !looksIngLine(l))) { mode = "steps"; }
+      else if (isGroupLine(l.replace(/^[^A-Za-zÄÖÜ]{1,4}\s+/, ""))) { pushGroup(); group = { name: niceCase(l.replace(/^[^A-Za-zÄÖÜ]{1,4}\s+/, "").replace(/:$/, "")), ingredients: [] }; lastWas = "group"; continue; }
       else if (/^(?:für|ergibt)\s/i.test(l) && !group.ingredients.length && !r.groups.length) { takeYield(l); continue; }
       else {
         // Fortsetzung einer umbrochenen Zutat („Erdbeermarmelade“ + „zum Zusammensetzen“)
-        const cont = /^\(/.test(l) || /^(zum|zur|zu|für|und|oder|nach|in|im|aus|von|mit|ohne|gerieben|gehackt|gemahlen|frisch|weich|kalt|warm|lauwarm|geschmolzen|verquirlt|gesiebt|handwarm)\b/i.test(l) && /^[a-zäöü(]/.test(l);
-        if (lastWas === "ing" && group.ingredients.length && (cont || /[A-Za-zäöü]-$/.test(group.ingredients[group.ingredients.length - 1]))) { addTo(group.ingredients, l); continue; }
-        // mehrere Zutaten in einer Zeile („28 dag Mehl, 1 Vanille, 7 dag Zucker“)
-        const parts = l.split(/[,;]\s*(?=(?:ca\.\s*)?[\d½¼¾⅓⅔⅛])/).map(s => s.replace(/[.,;]+$/, "").trim()).filter(Boolean);
-        parts.forEach(p => group.ingredients.push(p)); lastWas = "ing"; continue;
+        const cont = (/^\(/.test(l) && !/\d+\s*(g|kg|dag|ml|l|EL|TL)\b/.test(l)) || /^(zum|zur|zu|für|und|oder|nach|in|im|aus|von|mit|ohne|gerieben|gehackt|gemahlen|frisch|weich|kalt|warm|lauwarm|geschmolzen|verquirlt|gesiebt|handwarm)\b/i.test(l) && /^[a-zäöü(]/.test(l);
+        const unbalanced = (l.match(/\)/g) || []).length > (l.match(/\(/g) || []).length;
+        const prevIng = group.ingredients[group.ingredients.length - 1] || "";
+        if (lastWas === "ing" && group.ingredients.length && !looksIngLine(l) && (cont || unbalanced || /[A-Za-zäöü]-$/.test(prevIng) || /\b(oder|und|mit|zum|zur|für|bzw\.)$/i.test(prevIng))) { addTo(group.ingredients, unbalanced && !l.includes("(") ? "(" + l : l); continue; }
+        // mehrere Zutaten in einer Zeile („28 dag Mehl, 1 Vanille, 7 dag Zucker“) – nie innerhalb von Klammern trennen
+        const parts = []; let depth = 0, cur = "";
+        for (let i = 0; i < l.length; i++) {
+          const ch = l[i]; if (ch === "(") depth++; if (ch === ")") depth = Math.max(0, depth - 1);
+          if ((ch === "," || ch === ";") && depth === 0 && /^\s*(?:ca\.\s*)?[\d½¼¾⅓⅔⅛]/.test(l.slice(i + 1))) { parts.push(cur); cur = ""; continue; }
+          cur += ch;
+        }
+        parts.push(cur);
+        parts.map(s => s.replace(/[.,;]+$/, "").trim()).filter(Boolean).forEach(p => group.ingredients.push(p)); lastWas = "ing"; continue;
       }
     }
     // Zubereitung
@@ -1288,15 +1312,255 @@ function parseRecipeChunk(lines) {
     lastWas = "step";
   }
   pushGroup();
+  r.title = r.title.replace(/\s*\([A-Za-z0-9]{1,2}\)\s*$/, "").trim(); // eingekreiste Ziffer/Notiz am Titel
+  // doppelt gelesene Zutaten (gleiche Menge, fast gleicher Name) nur einmal behalten
+  const norm = s => s.toLowerCase().replace(/[^a-z0-9äöüß]/g, "");
+  const sim = (a, b) => { const A = norm(a), B = norm(b); if (A.length < 3 || B.length < 3) return 0; const bg = t => { const m = new Map(); for (let i = 0; i < t.length - 1; i++) m.set(t.slice(i, i + 2), (m.get(t.slice(i, i + 2)) || 0) + 1); return m; }; const ma = bg(A), mb = bg(B); let h = 0; ma.forEach((v, k) => { h += Math.min(v, mb.get(k) || 0); }); return 2 * h / (A.length + B.length - 2); };
+  r.groups.forEach(g => { g.ingredients = g.ingredients.filter((x, i, arr) => !(i > 0 && (x.match(/^[\d½¼¾]+/) || [""])[0] === (arr[i - 1].match(/^[\d½¼¾]+/) || ["-"])[0] && sim(x, arr[i - 1]) > 0.72)); });
+  // Reste aus Bildern am Seitenende (kurze Großbuchstaben-Folgen) nicht an Schritte hängen
+  r.steps = r.steps.map(s => s.replace(/(?:\s+[A-ZÄÖÜ]{1,5}\b){1,6}$/, "").trim()).filter(s => s.length >= 8 && /[a-zäöü]{3}/.test(s) && /\s/.test(s)); // einzelne Wörter (z. B. verlesenes „Zubereitung“) sind kein Schritt
   if (!r.title) r.title = "Unbenanntes Rezept";
   return r;
 }
 
 /* Text → Rezepte (jedes im Format der KI-Antwort, damit beide Wege gleich geprüft werden) */
+/* Titelzeilen aus der Handy-Erkennung („#2.4 Topfenstollen“): aus mehreren großen Zeilen die größte nehmen */
+const RX_TITLE_MARK = /^#(\d+(?:\.\d+)?)?\s+/;
+function cleanTitle(s) {
+  return s.replace(/\s*\([A-Za-z0-9]{1,2}\)\s*$/, "").replace(/^(?:\S{1,2}\s+)+(?=\S{3})/, "").replace(/^\d+\s+/, "").replace(/(?:\s+\S{1,2})+$/, "").replace(/[|_~]+/g, "").trim();
+}
+function mergeTitleMarks(lines) {
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!RX_TITLE_MARK.test(lines[i])) { out.push(lines[i]); continue; }
+    let best = null;
+    for (; i < lines.length && RX_TITLE_MARK.test(lines[i]); i++) {
+      const ratio = parseFloat((lines[i].match(RX_TITLE_MARK) || [])[1] || "1"), text = cleanTitle(lines[i].replace(RX_TITLE_MARK, ""));
+      if (text.length >= 3 && /[a-zäöüß]{2}/i.test(text) && (!best || ratio > best.ratio)) best = { ratio, text };
+    }
+    i--;
+    out.push("\u0001" + (best ? best.text : "")); // ohne lesbaren Titel trotzdem ein Rezept – Titel wird in der Prüfung ergänzt
+  }
+  return out;
+}
 function parseRecipesText(text) {
-  const lines = String(text || "").replace(/\r/g, "").split("\n").map(l => l.replace(/­/g, "").trim()).filter(Boolean);
+  let lines = String(text || "").replace(/\r/g, "").split("\n").map(l => l.replace(/­/g, "").trim()).filter(Boolean);
   if (!lines.length) return [];
-  return splitRecipeChunks(lines).map(parseRecipeChunk).filter(r => r.groups.some(g => g.ingredients.length) || r.steps.length);
+  let chunks;
+  if (lines.some(l => RX_TITLE_MARK.test(l))) {
+    // Handy-Erkennung: jeder große Titel beginnt ein Rezept; Kopfzeilen davor fallen weg
+    lines = mergeTitleMarks(lines); chunks = [];
+    // ein großer Titel beginnt nur dann ein neues Rezept, wenn bald „Zutaten …“ folgt – sonst war es eine Fehlerkennung
+    lines.forEach((l, i) => {
+      if (!l.startsWith("\u0001")) { if (chunks.length) chunks[chunks.length - 1].push(l); return; }
+      const soon = lines.slice(i + 1, i + 9).some(x => RX_ING_HEAD.test(x));
+      if (!chunks.length || soon) chunks.push([l.slice(1)]);
+    });
+    if (!chunks.length) chunks = splitRecipeChunks(lines);
+  } else chunks = splitRecipeChunks(lines);
+  return chunks.map(parseRecipeChunk).filter(r => r.groups.some(g => g.ingredients.length) || r.steps.length);
+}
+/* ================= Texterkennung am Handy: Seitenaufbau verstehen =================
+   1. Bild aufbereiten (Graustufen, Kontrast, örtliche Schwarz-Weiß-Schwelle)
+   2. Drehung erkennen (0°, 90°, 270°, 180°)
+   3. Spalten und Rezept-Abschnitte aus den Wortpositionen finden, Titel an der Schriftgröße
+   4. Jede Spalte eines Abschnitts einzeln lesen – das ist viel genauer
+   5. Typische Verwechslungen in Mengen korrigieren („9“→„g“) und als „bitte prüfen“ markieren */
+function ocrCanvas(src, rot = 0, targetLong = 3000) {
+  const w = src.width, h = src.height, k = targetLong / Math.max(w, h);
+  const sw = rot % 180 ? h : w, sh = rot % 180 ? w : h;
+  const c = document.createElement("canvas"); c.width = Math.round(sw * k); c.height = Math.round(sh * k);
+  const g = c.getContext("2d"); g.imageSmoothingQuality = "high";
+  g.translate(c.width / 2, c.height / 2); g.rotate(rot * Math.PI / 180); g.drawImage(src, -w * k / 2, -h * k / 2, w * k, h * k);
+  const d = g.getImageData(0, 0, c.width, c.height), p = d.data, n = c.width * c.height;
+  const gray = new Float32Array(n), hist = new Uint32Array(256);
+  for (let i = 0, j = 0; j < n; i += 4, j++) { const y = (p[i] * 299 + p[i + 1] * 587 + p[i + 2] * 114) / 1000; gray[j] = y; hist[y | 0]++; }
+  let lo = 0, hi = 255, acc = 0; for (; lo < 255 && (acc += hist[lo]) < n * 0.02; lo++); acc = 0; for (; hi > 0 && (acc += hist[hi]) < n * 0.02; hi--);
+  const ks = 255 / Math.max(1, hi - lo); for (let j = 0; j < n; j++) gray[j] = Math.min(255, Math.max(0, (gray[j] - lo) * ks));
+  // örtliche Schwelle (Fenster ~1,4 % der Bildbreite) – macht hellgraue Schrift auf getöntem Grund lesbar
+  const W = c.width, H = c.height, I = new Float64Array((W + 1) * (H + 1));
+  for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += gray[y * W + x]; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + row; } }
+  const r = Math.max(7, Math.round(W * 0.007)), C = 8;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r), x1 = Math.min(W - 1, x + r), y1 = Math.min(H - 1, y + r);
+    const s = I[(y1 + 1) * (W + 1) + x1 + 1] - I[y0 * (W + 1) + x1 + 1] - I[(y1 + 1) * (W + 1) + x0] + I[y0 * (W + 1) + x0];
+    const v = gray[y * W + x] < s / ((x1 - x0 + 1) * (y1 - y0 + 1)) - C ? 0 : 255, q = (y * W + x) * 4;
+    p[q] = p[q + 1] = p[q + 2] = v;
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.putImageData(d, 0, 0);
+  return c;
+}
+function cropCanvas(src, x, y, w, h) {
+  const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(src, Math.round(x), Math.round(y), c.width, c.height, 0, 0, c.width, c.height); return c;
+}
+function ocrWords(data) {
+  const out = [];
+  (data.blocks || []).forEach(b => (b.paragraphs || []).forEach(p => (p.lines || []).forEach(l => (l.words || []).forEach(w => {
+    const t = (w.text || "").trim();
+    if (!t || !/[0-9A-Za-zÄÖÜäöüß½¼¾]/.test(t) || w.confidence < 45) return;
+    const bw = w.bbox.x1 - w.bbox.x0, bh = w.bbox.y1 - w.bbox.y0;
+    if (t.length >= 3 && bw < bh * 0.9) return; // senkrecht laufender Text am Seitenrand
+    out.push({ t, c: w.confidence, x0: w.bbox.x0, x1: w.bbox.x1, y0: w.bbox.y0, y1: w.bbox.y1, h: bh });
+  }))));
+  return out;
+}
+async function setPsm(worker, psm) { try { await worker.setParameters({ tessedit_pageseg_mode: psm }); } catch (e) { /* ältere Version */ } }
+
+/* Drehung finden: kleine Probe in jeder Lage, die mit den meisten sicheren Wörtern gewinnt */
+async function detectRotation(worker, img, onStep) {
+  let best = { rot: 0, score: -1 };
+  for (const rot of [0, 90, 270, 180]) {
+    onStep && onStep(rot);
+    const { data } = await worker.recognize(ocrCanvas(img, rot, 1400));
+    const good = ocrWords(data).filter(w => w.c >= 70 && /[a-zäöüß]{3}/i.test(w.t)).length;
+    const score = good * (data.confidence || 0);
+    if (score > best.score) best = { rot, score, conf: data.confidence };
+    if (rot === 0 && (data.confidence || 0) >= 70 && good > 25) break; // aufrecht und gut lesbar
+  }
+  return best.rot;
+}
+
+/* Abschnitte (zwischen Titeln/Trennlinien) und Spalten aus den Wortpositionen */
+function pageLayout(words, width) {
+  if (!words.length) return null;
+  const hs = words.map(w => w.h).sort((a, b) => a - b), mh = hs[hs.length >> 1];
+  // Inhaltsbereich (Ränder mit Seitenzahlen und Randtiteln weglassen)
+  const xs0 = words.map(w => w.x0).sort((a, b) => a - b), xs1 = words.map(w => w.x1).sort((a, b) => a - b);
+  const cx0 = xs0[Math.floor(xs0.length * 0.01)], cx1 = xs1[Math.ceil(xs1.length * 0.99) - 1];
+  words = words.filter(w => w.x1 > cx0 && w.x0 < cx1 && !(w.h > mh * 1.4 && w.t.length <= 2));
+  const cov = new Uint16Array(Math.ceil(width) + 2);
+  words.filter(w => w.h < mh * 1.5).forEach(w => { for (let x = Math.max(0, Math.floor(w.x0)); x <= Math.min(width, Math.ceil(w.x1)); x++) cov[x]++; });
+  let best = null;
+  for (let x = Math.round(width * 0.2); x < width * 0.75; x++) {
+    if (cov[x] > 1) continue; let e = x; while (e < width && cov[e] <= 1) e++;
+    if (!best || e - x > best.len) best = { x: (x + e) / 2, len: e - x }; x = e;
+  }
+  const split = best && best.len > width * 0.012 ? best.x : null;
+  const sorted = words.slice().sort((a, b) => (a.y0 + a.y1) - (b.y0 + b.y1)), rows = [];
+  for (const w of sorted) {
+    const cy = (w.y0 + w.y1) / 2;
+    let r = rows.find(r => Math.abs(r.cy - cy) < Math.max(r.h, w.h) * 0.5);
+    if (!r) { r = { cy, h: w.h, y0: w.y0, y1: w.y1, ws: [] }; rows.push(r); }
+    r.ws.push(w); r.h = Math.max(r.h, w.h); r.y0 = Math.min(r.y0, w.y0); r.y1 = Math.max(r.y1, w.y1);
+  }
+  rows.sort((a, b) => a.cy - b.cy);
+  const items = []; let sec = null;
+  for (const r of rows) {
+    const avgH = r.ws.reduce((s, w) => s + w.h, 0) / r.ws.length;
+    const big = avgH >= mh * 1.6;
+    const straddle = split && r.ws.some(w => w.x0 < split - mh * 1.5 && w.x1 > split + mh * 1.5);
+    if (big || straddle || !split) {
+      sec = null;
+      items.push({ kind: "row", big, ratio: avgH / mh, y0: r.y0, y1: r.y1, text: r.ws.sort((a, b) => a.x0 - b.x0).map(w => w.t).join(" ") });
+      continue;
+    }
+    if (!sec) { sec = { kind: "sec", y0: r.y0, y1: r.y1 }; items.push(sec); }
+    sec.y0 = Math.min(sec.y0, r.y0); sec.y1 = Math.max(sec.y1, r.y1);
+  }
+  // Grenzen je Abschnitt aus den tatsächlich gelesenen (waagrechten) Wörtern – Randtext bleibt draußen
+  items.filter(it => it.kind === "sec").forEach(it => {
+    const ws = words.filter(w => w.y1 >= it.y0 && w.y0 <= it.y1);
+    const left = split ? ws.filter(w => w.x1 <= split) : ws, right = split ? ws.filter(w => w.x0 >= split) : [];
+    it.lx0 = left.length ? Math.min(...left.map(w => w.x0)) : cx0;
+    it.rx1 = (right.length ? Math.max(...right.map(w => w.x1)) : (left.length ? Math.max(...left.map(w => w.x1)) : cx1));
+  });
+  return { split, mh, items, cx0, cx1 };
+}
+
+/* typische Verwechslungen in Mengenangaben – jede Korrektur wird zur Prüfung markiert */
+function fixOcrLine(l) {
+  const before = l;
+  l = l.replace(/ı/g, "i").replace(/([a-zäöüß])I(?=[a-zäöüß]|\b)/g, "$1l")      // „StangerIn“ → „Stangerln“
+    .replace(/\$\s*[.,]?\s*(\d)/g, "S. $1")                 // „siehe $. 108“ → „siehe S. 108“
+    .replace(/\bS[.,]\s+(\d)/g, "S. $1")
+    .replace(/\b(siehe|auf)\s+5[.,]\s*(\d{2,3})\b/g, "$1 S. $2")
+    .replace(/^[|_—~;:,.'"`´‚„=]+\s*/, "")
+    .replace(/^\(\w{1,2}\)\s+(?=\d)/, "")                       // „(a) 200 g Butter“ – Schmuckkreis vor der Menge
+    .replace(/^[<«({\[]a[.,]\s*(?=\d)/i, "ca. ")                // „<a. 200 g“ → „ca. 200 g“
+    .replace(/^\d\s+(?=\d+\s*(?:g|kg|dag|ml|l|EL|TL|Prise|Stück)\b)/, "")  // einzelne Ziffer davor ist Schmuck
+    .replace(/^(?:[^\sA-Za-zÄÖÜäöü0-9(+?½¼¾]\S?|\S?[°©®@™*])\s+(?=\S)/, "");   // Schmuckzeichen vor der Zeile („© 18 g …“, „e° FÜLLE“)
+  if (/^\d{1,3}$/.test(l)) return { line: "", changed: false }; // Seitenzahl, Bildnummer
+  l = l.replace(/^([•+*·]\s*)?(?:S[O0]|5O)(?=\s*(?:g|9|Q|ml|kg)\b)/, (m, b) => (b || "") + "50")
+    .replace(/\b(für|ergibt|ca\.)\s+[Il|](?=\s)/i, "$1 1")
+    .replace(/^((?:ca\.\s*)?\d+(?:[,.]\d+)?)\s*[9Qq]{1,2}(?=\s+[A-ZÄÖÜa-zäöü(])/, "$1 g")
+    .replace(/^((?:ca\.\s*)?\d+)\s*7[1Il]\.?(?=\s+[a-zäöüA-ZÄÖÜ])/, "$1 TL")
+    .replace(/(\s\d+)[.,]9(?=\s+(?!Liter|Stück|Prise|Packung)[A-ZÄÖÜ][a-zäöü])/, "$1 g")
+    .replace(/(\s\d+)\s[9Q](?=\s+(?!Liter|Stück|Prise|Packung)[A-ZÄÖÜ][a-zäöü])/g, "$1 g")
+    .replace(/^((?:ca\.\s*)?\d{1,3})9(?=\s+[A-ZÄÖÜ][a-zäöüß])/, "$1 g")
+    .replace(/(\d)\s*[9Q](?=\s+(?:Rum|Butter|Zucker|Mehl|Salz)\b)/, "$1 g")
+    .replace(/^[&$§]\s*(?=(?:9|g|Q)\s)/, "? ")
+    // Brüche wie „½“ werden oft als „X“, „VW“, „WO“ gelesen – als unleserlich markieren statt raten
+    .replace(/^((?:ca\.\s*)?)(?:[A-Z]{1,3}|[A-Z][a-z]|[A-Z][0-9O]{1,2})\s*(?=(?:9|g|EL|TL|kg|ml|cl|l|Pkg)\b|P\.)/, "$1? ")
+    .replace(/^((?:ca\.\s*)?\?)\s*[9Qq](?=\s+[A-ZÄÖÜa-zäöü])/, "$1 g")
+    .replace(/^((?:ca\.\s*)?\d+)\s*[qQ9]g\b/, "$1 g")
+    .replace(/^(EL|TL|g|P\.|Pkg\.?)\s+(?=[A-ZÄÖÜa-zäöü])/, "? $1 ")    // Menge fehlt ganz (z. B. „½“ nicht gelesen)
+    .replace(/(?:\s+[oO0°®©@x•.|]{1,2})+$/, "");
+  return { line: l, changed: l !== before };
+}
+
+/* Ganze Seite lesen → Text im Format, das parseRecipesText versteht (Titel mit „# “ markiert) */
+async function readPageOnDevice(worker, srcImg, progress) {
+  const img = srcImg instanceof HTMLCanvasElement ? srcImg : await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = srcImg; });
+  progress && progress("Lage der Seite wird erkannt …", 0.05);
+  await setPsm(worker, "3");
+  const rot = await detectRotation(worker, img);
+  progress && progress("Seitenaufbau wird erkannt …", 0.25);
+  const page = ocrCanvas(img, rot, 3000);
+  const { data } = await worker.recognize(page, {}, { text: true, blocks: true });
+  const lay = pageLayout(ocrWords(data), page.width);
+  if (!lay) return { text: "", fixed: [], conf: 0 };
+  const lines = [], fixed = [], confs = [], lastByCol = [];
+  // Ähnlichkeit zweier Zeilen (Buchstabenpaare), unempfindlich für einzelne Lesefehler
+  const similar = (a, b) => {
+    const bg = s => { const t = s.toLowerCase().replace(/[^a-z0-9äöüß]/g, ""), m = new Map(); for (let i = 0; i < t.length - 1; i++) m.set(t.slice(i, i + 2), (m.get(t.slice(i, i + 2)) || 0) + 1); return [m, Math.max(0, t.length - 1)]; };
+    const [ma, na] = bg(a), [mb, nb] = bg(b); if (!na || !nb) return 0;
+    let hit = 0; ma.forEach((v, k) => { hit += Math.min(v, mb.get(k) || 0); }); return 2 * hit / (na + nb);
+  };
+  const secs = lay.items.filter(i => i.kind === "sec").length || 1; let done = 0;
+  await setPsm(worker, "4");
+  for (const it of lay.items) {
+    if (it.kind === "row") {
+      let text = it.text;
+      if (it.big) {
+        // große Titelzeile (oft farbig) noch einmal einzeln lesen – über die ganze Breite
+        const pad = (it.y1 - it.y0) * 0.35, y = Math.max(0, it.y0 - pad);
+        await setPsm(worker, "7");
+        const t = (await worker.recognize(cropCanvas(page, 0, y, page.width, Math.min(page.height, it.y1 + pad) - y))).data.text.replace(/\s+/g, " ").trim();
+        // nur als Rettung, wenn die erste Lesung kein richtiges Wort enthält (z. B. nur „(A)“)
+        if (!/[A-Za-zÄÖÜäöüß]{4}/.test(text) && /[A-Za-zÄÖÜäöüß]{4}/.test(t)) text = t;
+      }
+      const f = fixOcrLine(text); if (f.line) lines.push((it.big ? `#${it.ratio.toFixed(1)} ` : "") + f.line);
+      continue;
+    }
+    const pad = lay.mh * 0.8, y = Math.max(0, it.y0 - pad), h = Math.min(page.height, it.y1 + pad) - y;
+    const L = Math.max(0, (it.lx0 != null ? it.lx0 : lay.cx0) - lay.mh * 1.2), Rr = Math.min(page.width, (it.rx1 != null ? it.rx1 : lay.cx1) + lay.mh * 1.2);
+    const cols = lay.split ? [[L, lay.split - L], [lay.split, Rr - lay.split]] : [[L, Rr - L]];
+    lines.push("\u0003"); // neuer Abschnitt, linke Spalte
+    for (let ci = 0; ci < cols.length; ci++) {
+      const [x, w] = cols[ci];
+      if (ci > 0) lines.push("\u0002"); // Spaltenwechsel für die Zerlegung
+      // links (zentrierte Zutaten) Spalte mit wechselnden Größen, rechts (Fließtext) ein einheitlicher Block
+      await setPsm(worker, ci === 0 && cols.length > 1 ? "4" : "6");
+      const r = await worker.recognize(cropCanvas(page, x, y, w, h));
+      confs.push(r.data.confidence || 0);
+      const prev = lastByCol[ci] || [], mine = [];
+      r.data.text.split("\n").map(s => s.replace(/\s+/g, " ").trim()).filter(s => s && /[0-9A-Za-zÄÖÜäöüß]{2}/.test(s)).forEach((s, idx) => {
+        // die ersten Zeilen eines Abschnitts wurden an der Grenze evtl. schon gelesen – nur einmal übernehmen
+        if (idx < 3 && prev.some(p => similar(p, s) > 0.7)) return;
+        const f = fixOcrLine(s); if (!f.line) return;
+        // in der Zutatenspalte ist ein „+“ am Anfang meist eine schlecht gelesene „1“ – nicht raten, markieren
+        if (ci === 0 && cols.length > 1 && /^[+•]\s+[A-ZÄÖÜ]/.test(f.line)) { f.line = f.line.replace(/^[+•]\s+/, "? "); f.changed = true; }
+        if (f.changed) fixed.push(f.line); lines.push(f.line); mine.push(s);
+      });
+      lastByCol[ci] = mine.slice(-3);
+    }
+    done++; progress && progress("Text wird gelesen …", 0.3 + 0.65 * done / secs);
+  }
+  await setPsm(worker, "3");
+  const conf = confs.length ? confs.reduce((a, b) => a + b, 0) / confs.length : (data.confidence || 0);
+  return { text: lines.join("\n"), fixed, conf, rot };
 }
 /* ================= Datenspeicher (wie AppStore) ================= */
 const STORE_KEY = PWA ? "rezeptbuch-app-v1" : "rezeptbuch-vorschau-v1";
@@ -1549,13 +1813,23 @@ function updateNavbar(scrollEl) {
 }
 
 /* ================= Start ================= */
+/* Planeinträge ohne Rezept (kurzer Text wie „Reste“ oder „Essen bei Oma“) */
+function entryInfo(e, long) {
+  if (e.skipped) return "Ausgelassen";
+  if (!e.recipeId) return "ohne Rezept";
+  return long ? e.servings + (e.servings === 1 ? " Portion" : " Portionen") : e.servings + " Port.";
+}
+function entryThumb(e, size) {
+  if (e.recipeId) return thumb(recipeById(e.recipeId), size);
+  return `<span class="thumb" style="width:${size}px;height:${size}px;display:grid;place-items:center;color:var(--label-2)">${ic("doc")}</span>`;
+}
 function plannedRow(e) {
   const r = recipeById(e.recipeId);
-  return `<button class="rrow" data-act="openRecipe" data-id="${e.recipeId}" ${r ? "" : "disabled"}>
-    ${thumb(r, 48)}
+  return `<button class="rrow" ${r ? `data-act="openRecipe" data-id="${e.recipeId}"` : `data-act="entryMenu" data-id="${e.id}"`}>
+    ${entryThumb(e, 48)}
     <span class="grow stack s2"><span class="caption row" style="gap:4px">${ic(SLOTS[e.slot][1], "")}${SLOTS[e.slot][0]}</span>
     <span class="t" style="${e.skipped ? "text-decoration:line-through" : ""}">${esc(e.title || "Unbekanntes Rezept")}</span>
-    <span class="caption">${e.skipped ? "Ausgelassen" : e.servings + " Portionen"}</span></span>
+    <span class="caption">${entryInfo(e, true)}</span></span>
     ${ic("chevR", "chev")}</button>`;
 }
 function carousel(title, recs) {
@@ -1722,7 +1996,7 @@ function isoWeek(d) {
   return Math.ceil(((x - y0) / DAY + 1) / 7);
 }
 function entryChip(e) {
-  return `<button class="ev s-${e.slot} ${e.skipped ? "skipped" : ""}" draggable="true" data-drag-entry="${e.id}" data-act="entryMenu" data-id="${e.id}" title="${esc(SLOTS[e.slot][0] + ": " + e.title)}"><span class="t">${esc(e.title)}</span><span class="p">${e.skipped ? "Ausgelassen" : e.servings + " Port."}</span></button>`;
+  return `<button class="ev s-${e.slot} ${e.skipped ? "skipped" : ""}" draggable="true" data-drag-entry="${e.id}" data-act="entryMenu" data-id="${e.id}" title="${esc(SLOTS[e.slot][0] + ": " + e.title)}"><span class="t">${esc(e.title)}</span><span class="p">${entryInfo(e)}</span></button>`;
 }
 function dots(es) { return `<span class="dots" aria-hidden="true">${es.slice(0, 4).map(e => `<i class="s-${e.slot} ${e.skipped ? "skipped" : ""}"></i>`).join("")}</span>`; }
 
@@ -1736,7 +2010,7 @@ function dayAgenda(d, big = false) {
       return `<div class="slotrow s-${k}" data-drop="${iso(d)}|${k}">
         <div class="slot-lab">${ic(icon)}<span>${hy(label)}</span></div>
         <div class="slot-body">${se.map(e => `<button class="evcard s-${k} ${e.skipped ? "skipped" : ""}" draggable="true" data-drag-entry="${e.id}" data-act="entryMenu" data-id="${e.id}">
-            ${thumb(recipeById(e.recipeId), 40)}<span class="grow stack s2"><span class="t">${esc(e.title)}</span><span class="caption">${e.skipped ? "Ausgelassen" : e.servings + (e.servings === 1 ? " Portion" : " Portionen")}</span></span>${ic("more", "chev")}</button>`).join("")}
+            ${entryThumb(e, 40)}<span class="grow stack s2"><span class="t">${esc(e.title)}</span><span class="caption">${entryInfo(e, true)}</span></span>${ic("more", "chev")}</button>`).join("")}
           <button class="slot-add ${se.length ? "mini" : ""}" data-act="pickRecipe" data-date="${iso(d)}" data-slot="${k}" aria-label="${label} am ${esc(shortDay(d))} hinzufügen">${ic("plus")}${se.length ? "" : `<span>${label} planen</span>`}</button></div></div>`;
     }).join("")}
   </section>`;
@@ -1792,7 +2066,7 @@ function plannerScreen() {
         const es = dayEntries(d);
         return `<div class="wrow ${isTodayD(d) ? "today" : ""} ${iso(d) === iso(sel) ? "sel" : ""}">
           <button class="wdate" data-act="calOpenDay" data-date="${iso(d)}" aria-label="${esc(F_LONG.format(d))} öffnen"><span class="wd">${WD2[i]}</span><span class="n">${d.getDate()}</span></button>
-          <div class="wevents">${es.map(e => `<button class="ev s-${e.slot} ${e.skipped ? "skipped" : ""}" data-act="entryMenu" data-id="${e.id}"><span class="t">${esc(e.title)}</span><span class="p">${SLOTS[e.slot][0]} · ${e.skipped ? "Ausgelassen" : e.servings + " Port."}</span></button>`).join("")}
+          <div class="wevents">${es.map(e => `<button class="ev s-${e.slot} ${e.skipped ? "skipped" : ""}" data-act="entryMenu" data-id="${e.id}"><span class="t">${esc(e.title)}</span><span class="p">${SLOTS[e.slot][0]} · ${entryInfo(e)}</span></button>`).join("")}
             <button class="slot-add ${es.length ? "mini" : ""}" data-act="pickRecipe" data-date="${iso(d)}" data-slot="" aria-label="Mahlzeit am ${esc(shortDay(d))} hinzufügen">${ic("plus")}${es.length ? "" : "<span>Frei – Mahlzeit planen</span>"}</button></div></div>`;
       }).join("")}</div>` + legend;
     }
@@ -2008,10 +2282,15 @@ const SHEETS = {
     const q = fold(sh.q || "");
     const recs = activeRecipes().filter(r => !q || fold(r.title).includes(q)).sort((a, b) => a.title.localeCompare(b.title, "de"));
     return sheetFrame({ title: `${relDay(fromIso(sh.date))}`, left: cancelBtn(), body: `
-      <div style="margin-top:8px" class="search">${ic("search")}<input id="pick-q" placeholder="Rezepte durchsuchen" value="${esc(sh.q || "")}" data-bind="q" data-rerender="1" autocomplete="off"></div>
       ${group("Mahlzeit", `<div class="cell">${slotPicker(sh.slot, "sheetSlot")}</div>`)}
+      ${group("Ohne Rezept eintragen", `<form class="cell" data-submit="pickText" style="gap:8px"><input id="pick-text" class="grow" maxlength="80" placeholder="z. B. Reste, Pizza bestellen, Essen bei Oma" value="${esc(sh.note || "")}" data-bind="note" autocomplete="off" aria-label="Kurzer Text für diese Mahlzeit"><button class="btn small prom" type="submit">Eintragen</button></form>`, "Für alles, wofür es kein Rezept gibt – erscheint im Planer wie eine Mahlzeit.")}
+      <div class="search">${ic("search")}<input id="pick-q" placeholder="Rezepte durchsuchen" value="${esc(sh.q || "")}" data-bind="q" data-rerender="1" autocomplete="off"></div>
       ${group("Portionen", `<div class="cell"><span class="grow tnum">${sh.servings ? sh.servings + " Portionen" : "Wie im Rezept"}</span>${stepper(sh.servings || 0, "sheetServDec", "sheetServInc", 0)}</div>`)}
       ${group("Rezept wählen", recs.map(r => `<button class="cell" data-act="pickDo" data-id="${r.id}">${thumb(r, 40)}<span class="grow">${esc(r.title)}</span><span class="val" style="font-size:14px">${r.servings ? r.servings + " Port." : ""}</span></button>`).join("") || `<div class="cell sub">Noch keine Rezepte vorhanden.</div>`)}` });
+  },
+  planText(sh) {
+    return sheetFrame({ title: "Eintrag ändern", left: cancelBtn(), right: doneBtn("planTextSave", "Sichern"), cls: "short", body: `
+      ${group("Text", `<form class="cell" data-submit="planText"><input id="plan-text" class="grow" maxlength="80" value="${esc(sh.note || "")}" data-bind="note" autocomplete="off" aria-label="Text des Eintrags"></form>`)}` });
   },
   move(sh) {
     const e = S.plan.find(x => x.id === sh.id);
@@ -2203,10 +2482,15 @@ function makeSamplePhoto() {
   g.restore();
   return c.toDataURL("image/jpeg", .8);
 }
-function downscale(dataUrl, max = 1000) {
+function downscale(dataUrl, max = 1000, quality = .75) {
   return new Promise(res => {
     const img = new Image();
-    img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL("image/jpeg", .75)); };
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      // schon klein genug: unverändert lassen – jedes neue Speichern kostet Schärfe (wichtig für die Texterkennung)
+      if (k === 1 && /^data:image\/(jpeg|png|webp)/.test(dataUrl)) { res(dataUrl); return; }
+      const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL("image/jpeg", quality));
+    };
     img.onerror = () => res(null);
     img.src = dataUrl;
   });
@@ -2315,7 +2599,7 @@ const SYNC_KINDS = {
   member: { get: () => S.members, set: a => S.members = a },
   meta: { get: () => [{ id: "household", name: S.household }], set: a => { if (a[0]) S.household = a[0].name; } },
 };
-let sb = null, sbChannel = null, syncTimer = null, syncBusy = false, syncAgain = false;
+let sb = null, sbChannel = null, syncTimer = null, syncBusy = false, syncAgain = false, memberOk = null;
 UI.sync = { state: SYNC_ON ? "idle" : "off", at: null, err: "" };
 
 function hashOf(o) { const s = JSON.stringify(o); let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + ":" + s.length; }
@@ -2340,13 +2624,35 @@ async function sbClient() {
   sb = window.supabase.createClient(SB_CONF.url, SB_CONF.key, { auth: { persistSession: true, autoRefreshToken: true, storageKey: "rezeptbuch-auth" } });
   return sb;
 }
+const withTimeout = (p, ms, msg = "Zeitüberschreitung") => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+let sbChecked = false;
+async function sbSignInFresh(c) {
+  await withTimeout(c.auth.signOut({ scope: "local" }), 5000).catch(() => {});
+  try { localStorage.removeItem("rezeptbuch-auth"); } catch (e) { /* egal */ }
+  const r = await withTimeout(c.auth.signInAnonymously(), 15000);
+  if (r.error) throw r.error;
+  sbChecked = true;
+  return r.data.user;
+}
 async function sbUser() {
   const c = await sbClient();
-  const { data } = await c.auth.getSession();
-  if (data && data.session) return data.session.user;
-  const r = await c.auth.signInAnonymously();
-  if (r.error) throw r.error;
-  return r.data.user;
+  const { data } = await withTimeout(c.auth.getSession(), 8000).catch(() => ({ data: null }));
+  const session = data && data.session;
+  if (!session) return sbSignInFresh(c);
+  if (!sbChecked) {
+    // einmal pro Start prüfen, ob die gespeicherte Anmeldung beim Server noch gilt – sonst neu anmelden
+    try {
+      const r = await withTimeout(fetch(SB_CONF.url + "/auth/v1/user", { headers: { apikey: SB_CONF.key, Authorization: "Bearer " + session.access_token } }), 8000);
+      if (r.status === 401 || r.status === 403 || r.status === 404) return sbSignInFresh(c);
+      if (r.ok) sbChecked = true;
+    } catch (e) { /* offline: gespeicherte Anmeldung weiter nutzen */ }
+  }
+  return session.user;
+}
+async function sbToken() {
+  await sbUser();
+  const { data } = await withTimeout(sb.auth.getSession(), 8000);
+  return data && data.session ? data.session.access_token : "";
 }
 
 /* Lokale Einträge als Datensätze */
@@ -2417,7 +2723,27 @@ async function syncRun() {
   syncBusy = true;
   try {
     if (UI.sync.state !== "ok") setSync("busy");
-    await sbUser();
+    const user = await sbUser();
+    if (memberOk !== user.id) {
+      // noch Mitglied? (z. B. nach verlorener Anmeldung) – sonst mit dem gespeicherten Code still wieder beitreten
+      const { data: hh, error: he } = await sb.from("households").select("id").eq("id", S.sync.hid);
+      if (he) throw he;
+      if (!hh || !hh.length) {
+        const { error: je } = await sb.rpc("join_household", { code: S.sync.code || "" });
+        if (je) {
+          if (/ungültig/i.test(je.message || "")) {
+            S.sync = null; saveLocal(); stopLive(); setSync("idle"); render();
+            toast("Der gemeinsame Haushalt besteht nicht mehr. Deine Daten bleiben auf diesem Handy – du kannst einen neuen Haushalt erstellen.", true);
+            return;
+          }
+          throw je;
+        }
+        if (!S.members.some(m => m.id === user.id)) { const old = S.members.find(m => m.id === S.device); S.members.push({ id: user.id, name: (old && old.name) || "Ich", role: (old && old.role) || "member" }); }
+        S.members = S.members.filter(m => m.id !== S.device || m.id === user.id); S.device = user.id;
+        stopLive();
+      }
+      memberOk = user.id;
+    }
     const changed = await pullAll();
     await pushAll();
     saveLocal();
@@ -2544,29 +2870,33 @@ async function runAi(sh) {
   const status = t => { sh.ocrStatus = t; const el = document.getElementById("ocr-status"); if (el) el.textContent = t; };
   try {
     status(imgs.length > 1 ? `${imgs.length} Seiten werden gelesen …` : "Die Seite wird gelesen …");
-    await sbUser();
     // etwas kleiner senden: schneller und schont das kostenlose Kontingent
-    const send = (await Promise.all(imgs.map(u => downscale(u, 1800)))).filter(Boolean);
-    let pct = 0; const tick = setInterval(() => { pct = Math.min(0.92, pct + 0.03); sh.ocrProgress = pct; const b = document.getElementById("ocr-bar"); if (b) b.style.width = Math.round(pct * 100) + "%"; }, 600);
-    const invoke = () => Promise.race([
-      sb.functions.invoke("recognize", { body: { images: send } }),
-      new Promise((_, rej) => setTimeout(() => rej(new Error("Zeitüberschreitung")), 150000)),
-    ]);
-    let { data, error } = await invoke();
-    if (error && error.context && error.context.status === 401) {
-      // abgelaufene oder ungültige Anmeldung: neu anmelden und einmal wiederholen
-      await sb.auth.signOut({ scope: "local" }).catch(() => {});
-      await sbUser();
-      ({ data, error } = await invoke());
+    const send = (await Promise.all(imgs.map(u => downscale(u, 1800, .85)))).filter(Boolean);
+    let pct = 0; const tick = setInterval(() => { pct = Math.min(0.92, pct + 0.02); sh.ocrProgress = pct; const b = document.getElementById("ocr-bar"); if (b) b.style.width = Math.round(pct * 100) + "%"; }, 600);
+    // direkter Aufruf mit fester Frist – bleibt nie hängen
+    const call = async token => {
+      const ac = new AbortController(), t = setTimeout(() => ac.abort(), 155000);
+      try {
+        const r = await fetch(SB_CONF.url + "/functions/v1/recognize", { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", apikey: SB_CONF.key, Authorization: "Bearer " + token }, body: JSON.stringify({ images: send }) });
+        const body = await r.json().catch(() => ({}));
+        return { status: r.status, body };
+      } catch (e) { return { status: 0, body: { error: e.name === "AbortError" ? "Zeitüberschreitung" : "Keine Verbindung" } }; }
+      finally { clearTimeout(t); }
+    };
+    let token = await sbToken(), t0 = Date.now(), res = await call(token);
+    if (res.status === 401) { sbChecked = false; await sbSignInFresh(sb); token = await sbToken(); res = await call(token); }
+    // ausgelastet oder kurz gestört: einmal kurz warten und noch einmal versuchen (nicht bei Urheberrecht oder Tageslimit)
+    if (res.status !== 200 && res.status !== 422 && res.status !== 429 && Date.now() - t0 < 90000 && topSheet() === sh) {
+      status("Die KI ist gerade ausgelastet – neuer Versuch …");
+      await new Promise(r => setTimeout(r, 4000));
+      res = await call(token);
     }
     clearInterval(tick);
     if (topSheet() !== sh) return;
-    if (error) {
-      let msg = error.message || "";
-      try { const b = await error.context.json(); if (b && b.error) msg = b.error; } catch (e) { /* ohne Details */ }
-      throw new Error(msg);
-    }
-    const recs = (data && data.recipes) || [];
+    if (res.status !== 200) throw new Error((res.body && res.body.error) || "KI-Fehler " + res.status);
+    const data = res.body;
+    // Überschriften ohne Inhalt (z. B. „Specials“) sind kein Rezept
+    const recs = ((data && data.recipes) || []).filter(r => (r.groups || []).some(g => (g.ingredients || []).length) || (r.steps || []).length >= 2);
     if (!recs.length) { sh.ai = false; sh.ocrFailed = "Die KI hat auf den Fotos kein Rezept gefunden. Versuche ein schärferes Foto oder füge den Text ein."; sh.step = "paste"; render(); return; }
     sh.drafts = recs.map(draftFromAi); sh.di = 0; sh.draft = sh.drafts[0];
     sh.ocr = ""; sh.step = "review"; render();
@@ -2574,8 +2904,9 @@ async function runAi(sh) {
   } catch (e) {
     if (topSheet() !== sh) return;
     sh.ai = false;
-    if (/Urheberrecht/.test(e.message || "")) { sh.pasteReason = "recitation"; sh.paste = ""; sh.step = "paste"; render(); return; }
-    toast("KI gerade nicht erreichbar – das Handy liest selbst.", true);
+    // Gedruckte Buchseite (KI schreibt sie nicht ab) oder KI nicht erreichbar: das Handy liest selbst.
+    // Ist das Ergebnis nicht brauchbar, führt runOcr direkt zur Anleitung für Live Text.
+    if (!/Urheberrecht/.test(e.message || "")) toast("KI gerade nicht erreichbar – das Handy liest selbst.", true);
     render(); runOcr(sh);
   }
 }
@@ -2802,6 +3133,12 @@ const A = {
   calSelect(d) { UI.plannerDay = d.date === iso(today0()) ? null : d.date; render(); },
   calOpenDay(d) { UI.plannerDay = d.date === iso(today0()) ? null : d.date; UI.plannerView = "day"; render(); },
   pickRecipe(d) { UI.sheets.push({ v: "picker", date: d.date || iso(today0()), slot: d.slot || "dinner", servings: 0, q: "" }); render(); },
+  planTextSave() {
+    const sh = topSheet(), e = S.plan.find(x => x.id === sh.id), t = (sh.note || "").trim().slice(0, 80);
+    if (!e) { UI.sheets.pop(); render(); return; }
+    if (!t) { toast("Bitte einen kurzen Text eingeben.", true); return; }
+    e.title = t; log("Planer", `Eintrag am ${shortDay(fromIso(e.date))} in „${t}“ geändert`); save(); UI.sheets.pop(); render();
+  },
   pickDo(d) {
     const sh = topSheet(), r = recipeById(d.id);
     planRecipe(r.id, sh.date, sh.slot, sh.servings || r.servings || 2);
@@ -2818,7 +3155,10 @@ const A = {
   },
   entryMenu(d) {
     const e = S.plan.find(x => x.id === d.id); if (!e) return;
-    actions(`${e.title} · ${SLOTS[e.slot][0]}, ${shortDay(fromIso(e.date))}`, [
+    const isText = !e.recipeId;
+    actions(`${e.title} · ${SLOTS[e.slot][0]}, ${shortDay(fromIso(e.date))}`, (isText ? [
+      { label: "Text ändern …", run: () => UI.sheets.push({ v: "planText", id: e.id, note: e.title }) },
+    ] : []).concat([
       { label: "Rezept öffnen", run: () => { if (recipeById(e.recipeId)) UI.stacks[UI.tab].push({ v: "detail", id: e.recipeId }); else setTimeout(() => toast("Das Rezept ist nicht mehr vorhanden.", true), 0); } },
       { label: "Eine Portion mehr", run: () => { e.servings = Math.min(50, e.servings + 1); save(); } },
       { label: "Eine Portion weniger", run: () => { e.servings = Math.max(1, e.servings - 1); save(); } },
@@ -2828,7 +3168,7 @@ const A = {
       { label: "Jede Woche wiederholen (8×)", run: () => { for (let i = 1; i <= 7; i++) S.plan.push({ ...e, id: uid(), date: iso(addDays(fromIso(e.date), i * 7)), skipped: false }); log("Planer", `„${e.title}“ wöchentlich wiederholt`); save(); setTimeout(() => toast("Für die nächsten 7 Wochen ebenfalls eingeplant."), 0); } },
       { label: "Zur Einkaufsliste", run: () => { const r = recipeById(e.recipeId); if (r) { addRecipeToShopping(r, e.servings); setTimeout(() => toast(`Zutaten für „${r.title}“ hinzugefügt.`), 0); } } },
       { label: "Entfernen", red: true, run: () => { S.plan = S.plan.filter(x => x !== e); log("Planer", `„${e.title}“ am ${shortDay(fromIso(e.date))} entfernt`); save(); } },
-    ]);
+    ]).filter(it => !isText || !/Rezept öffnen|Portion|Einkaufsliste/.test(it.label)));
   },
   doMove() {
     const sh = topSheet(), e = S.plan.find(x => x.id === sh.id);
@@ -3143,6 +3483,14 @@ const IN = {
   profileName(v) { if (v.trim()) { me().name = v.trim(); save(); syncStagebar(); } },
 };
 const SUB = {
+  pickText(form) {
+    const sh = topSheet(), t = ((form.querySelector("input") || {}).value || sh.note || "").trim().slice(0, 80);
+    if (!t) { toast("Bitte einen kurzen Text eingeben, z. B. „Reste“.", true); return; }
+    S.plan.push({ id: uid(), date: sh.date, slot: sh.slot, recipeId: null, title: t, servings: 0, skipped: false });
+    log("Planer", `„${t}“ für ${relDay(fromIso(sh.date))} (${SLOTS[sh.slot][0]}) eingetragen`); save();
+    UI.sheets.pop(); render(); toast(`„${t}“ für ${relDay(fromIso(sh.date))} eingetragen.`);
+  },
+  planText() { A.planTextSave(); },
   addItem(form) {
     const inp = form.querySelector("input"), t = inp.value.trim(); if (!t) return;
     const p = parseIngredient(t);
@@ -3248,7 +3596,7 @@ function bindEvents() {
     const ok = urls.filter(Boolean);
     const small = (await Promise.all(ok.map(u => downscale(u, 1000)))).filter(Boolean);
     // Für die Texterkennung eine größere Fassung behalten – kleine Schrift braucht Auflösung
-    const big = PWA ? (await Promise.all(ok.map(u => downscale(u, 2200)))).filter(Boolean) : [];
+    const big = PWA ? (await Promise.all(ok.map(u => downscale(u, 3000, .92)))).filter(Boolean) : [];
     const sh = topSheet();
     if (!sh || sh.v !== "capture") return;
     if (!small.length) { toast("Die Fotos konnten nicht gelesen werden.", true); return; }
@@ -3324,21 +3672,33 @@ function ocrText(data) {
 }
 async function runOcr(sh) {
   const imgs = (sh.ocrImages && sh.ocrImages.length ? sh.ocrImages : sh.images) || [];
-  let worker = null, page = 1;
+  let worker = null;
+  const status = (t, p) => {
+    if (topSheet() !== sh) return;
+    sh.ocrStatus = t; sh.ocrProgress = p;
+    const st = document.getElementById("ocr-status"), bar = document.getElementById("ocr-bar");
+    if (st) st.textContent = t; if (bar) bar.style.width = Math.round(p * 100) + "%";
+  };
   try {
+    status("Texterkennung wird geladen …", 0.02);
     const T = await loadTesseract();
-    worker = await T.createWorker("deu", 1, { logger: m => ocrProgress(sh, m.status, m.progress, page, imgs.length) });
+    worker = await T.createWorker("deu", 1);
     await worker.setParameters({ preserve_interword_spaces: "1" });
-    const parts = []; let conf = 100;
-    for (page = 1; page <= imgs.length; page++) {
-      const { data } = await worker.recognize(imgs[page - 1], {}, { text: true, blocks: true });
-      parts.push(ocrText(data)); conf = Math.min(conf, data.confidence || 0);
+    // jede Seite: Drehung erkennen, Spalten und Rezepte finden, jede Spalte einzeln lesen
+    const parts = [], fixed = []; let conf = 100;
+    for (let i = 0; i < imgs.length; i++) {
+      const r = await readPageOnDevice(worker, imgs[i], (t, p) => status(t + (imgs.length > 1 ? ` (Seite ${i + 1} von ${imgs.length})` : ""), (i + p) / imgs.length));
+      parts.push(r.text); fixed.push(...r.fixed); conf = Math.min(conf, r.conf || 0);
     }
     if (topSheet() !== sh) return;
-    const text = parts.join("\n\n").trim();
+    const text = parts.join("\n").trim();
     // Nur brauchbare Ergebnisse zeigen – sonst direkt zum zuverlässigen Weg (Live Text) statt Kauderwelsch
     const drafts = draftsFromText(text);
-    const good = conf >= 55 && drafts.some(d => d.ingredients.length >= 2);
+    // automatisch korrigierte Mengen bleiben zur Prüfung markiert
+    const key = s => s.toLowerCase().replace(/[^a-z0-9äöüß]/g, "").slice(0, 14);
+    const fixedKeys = new Set(fixed.map(key));
+    drafts.forEach(d => d.ingredients.forEach(g => { if (!g.uncertainty && fixedKeys.has(key(g.original))) { g.uncertainty = "Beim Lesen korrigiert – bitte mit dem Foto vergleichen."; g.level = "uncertain"; } }));
+    const good = conf >= 60 && drafts.some(d => d.ingredients.length >= 2);
     if (!good) { sh.pasteReason = "ocr"; sh.paste = ""; sh.step = "paste"; render(); return; }
     sh.ocr = text; sh.drafts = drafts; sh.di = 0; sh.draft = drafts[0]; sh.step = "review"; render();
     if (drafts.length > 1) toast(`${drafts.length} Rezepte erkannt – du prüfst sie nacheinander.`);
