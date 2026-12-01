@@ -95,10 +95,11 @@ Deno.serve(async (req) => {
   const flash = available
     .filter((n) => /^gemini-\d/.test(n) && /flash/.test(n) && !/(tts|image|audio|live|embedding|native|omni)/.test(n) && version(n) >= 3)
     .sort((a, b) => version(b) - version(a));
-  // abwechselnd großes und schnelles Modell: ausgelastete Modelle antworten sofort, langsame kosten Zeit
+  // abwechselnd schnelles und großes Modell: das schnelle antwortet meist in wenigen Sekunden (auch bei Handschrift),
+  // ausgelastete Modelle melden sich sofort, langsame kosten Zeit
   const full = flash.filter((n) => !/lite/.test(n)).slice(0, 4), lite = flash.filter((n) => /lite/.test(n)).slice(0, 3);
   const mixed: string[] = [];
-  for (let i = 0; i < Math.max(full.length, lite.length); i++) { if (full[i]) mixed.push(full[i]); if (lite[i]) mixed.push(lite[i]); }
+  for (let i = 0; i < Math.max(full.length, lite.length); i++) { if (lite[i]) mixed.push(lite[i]); if (full[i]) mixed.push(full[i]); }
   const fallback = ["gemini-flash-latest", "gemini-flash-lite-latest"];
   const models = [...new Set([Deno.env.get("GEMINI_MODEL") || "", ...mixed, ...(available.length ? [] : fallback)].filter(Boolean))].slice(0, 7);
   if (body.probe) return json({ models, available: flash.slice(0, 15) });
@@ -129,7 +130,7 @@ Deno.serve(async (req) => {
     generationConfig.thinkingConfig = { thinkingLevel: "low" };
     generationConfig.maxOutputTokens = 32768;
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), Math.min(left - 4_000, 40_000));
+    const timer = setTimeout(() => ac.abort(), Math.min(left - 4_000, 30_000));
     let r: Response;
     try {
       r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
