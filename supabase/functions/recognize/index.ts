@@ -1,0 +1,121 @@
+// Rezeptbuch – Rezeptfotos mit KI lesen (Supabase Edge Function „recognize“)
+// Der Google-Schlüssel liegt nur hier als Geheimnis (GEMINI_API_KEY), nie in der App.
+// Nur angemeldete Geräte der App dürfen die Funktion nutzen, mit Tageslimit.
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+
+const PROMPT = `Du liest Fotos von Rezeptseiten: Kochbücher, Ausdrucke, handgeschriebene Zettel. Die Fotos sind der Reihe nach nummeriert (Seite 0, Seite 1, …).
+Seiten können gedreht sein (90° oder 180°), zwei Spalten haben (links Zutaten, rechts Zubereitung) und mehrere Rezepte enthalten.
+
+Aufgabe: Gib JEDES Rezept einzeln zurück, auch wenn zwei oder mehr Rezepte auf einer Seite stehen. Geht ein Rezept über mehrere Fotos, fasse es zu einem Rezept zusammen.
+
+Strenge Regeln:
+- Übernimm nur, was auf der Seite steht. Erfinde nichts: keine Mengen, Zeiten, Temperaturen, Schritte oder Zutaten.
+- Zutaten genau so, wie sie dastehen, eine Zeile pro Zutat, mit Menge und Einheit vorne (z. B. „350 g Weizenmehl (Type 480 Universal)“, „½ P. Vanillezucker“, „ca. 200 g Nussfülle (siehe S. 108)“).
+- Steht eine Zutat in zwei Zeilen umbrochen, füge sie zu einer Zeile zusammen.
+- Zwischenüberschriften der Zutaten (z. B. TEIG, FÜLLE, GLASUR, RÜHRTEIG) als eigene Gruppe mit diesem Namen, sonst Gruppe mit leerem Namen.
+- Österreichische Einheiten beibehalten: dag/dkg (Dekagramm), dl, EL, TL, P./Pkg. (Packung), Msp., Stamperl. In handschriftlichen österreichischen Rezepten steht „d“ oder „dk“ nach einer Zahl meist für dag: schreibe dann „dag“ und nenne es unter uncertain.
+- Unleserliche Ziffern oder Wörter: ersetze genau die unleserlichen Zeichen durch „?“ (z. B. „1?5 g Butter“) und nenne die Stelle unter uncertain. Nicht raten.
+- Zubereitung: ein Eintrag pro Schritt bzw. Aufzählungspunkt, in der Reihenfolge der Seite, ohne Aufzählungszeichen. Querverweise wie „siehe S. 109“ beibehalten.
+- Gibt es keine Zubereitung (z. B. kurzer Zettel), übernimm vorhandene Angaben wie „175° / 13 min. ca.“ wörtlich als Schritt.
+- yield: Mengenangabe wörtlich, z. B. „Zutaten für 1 Stollen“, „für ca. 50 Stück“, „ca. 60 Stück“. servings: die Zahl daraus (bei „ca. 70–75“ die erste Zahl), sonst null.
+- notes: Zusatzangaben am Rand oder im Kasten (Knetzeit, Teigruhe, Gehzeit, Backzeit, Haltbarkeit, Tipps) wörtlich; handschriftliche Notizen (z. B. „2fach“, „3fache Menge“, Häkchen, eingekreiste Zahlen) mit dem Zusatz „(handschriftlich)“.
+- page: Nummer des Fotos, auf dem das Rezept (beginnt).
+- uncertain: kurze deutsche Hinweise, was unsicher gelesen wurde. Leer, wenn alles sicher ist.
+- Ist auf einem Foto kein Rezept, gib dafür nichts zurück.`;
+
+const SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    recipes: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          title: { type: "STRING" },
+          page: { type: "INTEGER" },
+          yield: { type: "STRING" },
+          servings: { type: "INTEGER", nullable: true },
+          groups: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: { name: { type: "STRING" }, ingredients: { type: "ARRAY", items: { type: "STRING" } } },
+              required: ["name", "ingredients"],
+            },
+          },
+          steps: { type: "ARRAY", items: { type: "STRING" } },
+          notes: { type: "ARRAY", items: { type: "STRING" } },
+          uncertain: { type: "ARRAY", items: { type: "STRING" } },
+        },
+        required: ["title", "page", "groups", "steps"],
+      },
+    },
+  },
+  required: ["recipes"],
+};
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method !== "POST") return json({ error: "Nur POST." }, 405);
+
+  const geminiKey = Deno.env.get("GEMINI_API_KEY");
+  if (!geminiKey) return json({ error: "Die KI ist noch nicht eingerichtet (GEMINI_API_KEY fehlt)." }, 503);
+
+  const url = Deno.env.get("SUPABASE_URL")!;
+  let serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!serviceKey) { try { serviceKey = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}").default || ""; } catch { /* leer */ } }
+  const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+
+  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  const { data: userData, error: authErr } = await admin.auth.getUser(token);
+  if (authErr || !userData?.user) return json({ error: "Nicht angemeldet." }, 401);
+
+  let body: { images?: unknown[] };
+  try { body = await req.json(); } catch { return json({ error: "Ungültige Anfrage." }, 400); }
+  const images = (body.images || []).filter((s): s is string => typeof s === "string" && s.startsWith("data:image/")).slice(0, 6);
+  if (!images.length) return json({ error: "Keine Fotos erhalten." }, 400);
+  if (images.some((s) => s.length > 6_000_000)) return json({ error: "Ein Foto ist zu groß." }, 413);
+
+  const { data: allowed, error: limErr } = await admin.rpc("ai_take", { uid: userData.user.id, n: images.length });
+  if (limErr) return json({ error: "Tageslimit konnte nicht geprüft werden." }, 500);
+  if (allowed === false) return json({ error: "Das Tageslimit für die KI ist erreicht. Morgen geht es wieder." }, 429);
+
+  const parts: unknown[] = [{ text: PROMPT }];
+  images.forEach((d, i) => {
+    parts.push({ text: `Seite ${i}:` });
+    parts.push({ inline_data: { mime_type: d.slice(5, d.indexOf(";")) || "image/jpeg", data: d.slice(d.indexOf(",") + 1) } });
+  });
+
+  const models = [Deno.env.get("GEMINI_MODEL"), "gemini-flash-latest", "gemini-2.5-flash"].filter(Boolean) as string[];
+  let lastError = "Kein passendes KI-Modell gefunden.";
+  for (const model of models) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts }],
+        generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: SCHEMA },
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 404) { lastError = `Modell ${model} nicht verfügbar.`; continue; }
+    if (r.status === 429) return json({ error: "Die kostenlose KI ist gerade ausgelastet. Bitte in einer Minute noch einmal." }, 429);
+    if (!r.ok) return json({ error: "KI-Fehler: " + (j?.error?.message || r.status) }, 502);
+    const text = (j?.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || "").join("");
+    try {
+      const out = JSON.parse(text);
+      return json({ model, recipes: Array.isArray(out.recipes) ? out.recipes : [] });
+    } catch {
+      return json({ error: "Die KI-Antwort war unvollständig. Bitte noch einmal versuchen." }, 502);
+    }
+  }
+  return json({ error: lastError }, 502);
+});

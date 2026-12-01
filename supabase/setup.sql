@@ -97,6 +97,30 @@ grant execute on function public.create_household() to authenticated;
 grant execute on function public.join_household(text) to authenticated;
 grant execute on function public.is_member(uuid) to authenticated;
 
+-- Tageslimit für die KI-Erkennung (schützt das kostenlose Kontingent vor Missbrauch)
+create table if not exists public.ai_usage (
+  user_id uuid not null,
+  day date not null default current_date,
+  images int not null default 0,
+  primary key (user_id, day)
+);
+alter table public.ai_usage enable row level security; -- keine Richtlinien: nur der Server darf zugreifen
+revoke all on public.ai_usage from anon, authenticated;
+
+create or replace function public.ai_take(uid uuid, n int) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare used int; total int;
+begin
+  select coalesce(sum(images), 0) into total from public.ai_usage where day = current_date;
+  select coalesce(max(images), 0) into used from public.ai_usage where user_id = uid and day = current_date;
+  if used + n > 40 or total + n > 400 then return false; end if;
+  insert into public.ai_usage (user_id, day, images) values (uid, current_date, n)
+    on conflict (user_id, day) do update set images = public.ai_usage.images + n;
+  return true;
+end $$;
+revoke all on function public.ai_take(uuid, int) from public, anon, authenticated;
+grant execute on function public.ai_take(uuid, int) to service_role;
+
 -- Live-Aktualisierung auf allen Geräten
 do $$ begin
   alter publication supabase_realtime add table public.items;
