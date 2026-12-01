@@ -91,10 +91,13 @@ Deno.serve(async (req) => {
       .map((m: { name: string }) => String(m.name).replace(/^models\//, ""));
   } catch { /* Liste nicht abrufbar: bevorzugte Namen versuchen */ }
   const version = (n: string) => (parseFloat((n.match(/(\d+(?:\.\d+)?)/) || ["", "0"])[1]) || 0) - (/lite/.test(n) ? 0.05 : 0) - (/preview|exp/.test(n) ? 0.01 : 0);
-  const flash = available.filter((n) => /flash/.test(n) && !/(tts|image|audio|live|embedding|native)/.test(n)).sort((a, b) => version(b) - version(a));
-  // Zuerst das schnelle 2.5-Flash (Nachdenken abschaltbar), dann neuere Modelle
-  const preferred = [Deno.env.get("GEMINI_MODEL"), "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-flash-lite-latest"].filter(Boolean) as string[];
-  const models = [...new Set([...preferred.filter((m) => !available.length || available.includes(m)), ...flash])].slice(0, 5);
+  // Nur aktuelle Flash-Modelle (schnell, kostenlos); ältere 2.x-Modelle sind für neue Konten gesperrt
+  const flash = available
+    .filter((n) => /^gemini-\d/.test(n) && /flash/.test(n) && !/(tts|image|audio|live|embedding|native|omni)/.test(n) && version(n) >= 3)
+    .sort((a, b) => version(b) - version(a));
+  const full = flash.filter((n) => !/lite/.test(n)).slice(0, 3), lite = flash.filter((n) => /lite/.test(n)).slice(0, 2);
+  const fallback = ["gemini-flash-latest", "gemini-flash-lite-latest"];
+  const models = [...new Set([Deno.env.get("GEMINI_MODEL") || "", ...full, ...lite, ...(available.length ? [] : fallback)].filter(Boolean))].slice(0, 5);
   if (body.probe) return json({ models, available: flash.slice(0, 15) });
 
   const images = (body.images || []).filter((s): s is string => typeof s === "string" && s.startsWith("data:image/")).slice(0, 6);
@@ -117,12 +120,13 @@ Deno.serve(async (req) => {
   let lastError = "Kein passendes KI-Modell gefunden.";
   for (const model of models) {
     const left = 140_000 - (Date.now() - started);
-    if (left < 15_000) { lastError = "Die KI hat zu lange gebraucht. Bitte noch einmal versuchen."; break; }
+    if (left < 12_000) { lastError = "Die KI hat zu lange gebraucht. Bitte noch einmal versuchen."; break; }
     const generationConfig: Record<string, unknown> = { temperature: 0, responseMimeType: "application/json", responseSchema: SCHEMA };
-    // Text abschreiben braucht kein langes Nachdenken – das macht es viel schneller
-    if (/2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    // Abschreiben braucht kein langes Nachdenken – kurz denken ist viel schneller
+    generationConfig.thinkingConfig = { thinkingLevel: "low" };
+    generationConfig.maxOutputTokens = 32768;
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), Math.min(left - 5_000, 90_000));
+    const timer = setTimeout(() => ac.abort(), Math.min(left - 4_000, 50_000));
     let r: Response;
     try {
       r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -142,12 +146,14 @@ Deno.serve(async (req) => {
     if (r.status === 404 || r.status === 400) { lastError = `Modell ${model} nicht nutzbar.`; continue; }
     if (r.status === 429 || r.status >= 500) { lastError = "Die kostenlose KI ist gerade ausgelastet. Bitte in einer Minute noch einmal."; continue; }
     if (!r.ok) return json({ error: "KI-Fehler: " + (j?.error?.message || r.status), details: tried }, 502);
-    const text = (j?.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || "").join("");
+    const cand = j?.candidates?.[0];
+    const text = (cand?.content?.parts || []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text || "").join("")
+      .replace(/^\s*```(?:json)?/i, "").replace(/```\s*$/, "");
     try {
       const out = JSON.parse(text);
       return json({ model, secs: Math.round((Date.now() - started) / 1000), recipes: Array.isArray(out.recipes) ? out.recipes : [] });
     } catch {
-      tried.push(`${model}: Antwort unvollständig`);
+      tried.push(`${model}: Antwort unvollständig (${cand?.finishReason || "?"}, ${text.length} Zeichen)`);
       lastError = "Die KI-Antwort war unvollständig. Bitte noch einmal versuchen.";
       continue;
     }
