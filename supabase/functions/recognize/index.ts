@@ -23,10 +23,10 @@ Strenge Regeln:
 - Zwischenüberschriften der Zutaten (z. B. TEIG, FÜLLE, GLASUR, RÜHRTEIG) als eigene Gruppe mit diesem Namen, sonst Gruppe mit leerem Namen.
 - Österreichische Einheiten beibehalten: dag/dkg (Dekagramm), dl, EL, TL, P./Pkg. (Packung), Msp., Stamperl. In handschriftlichen österreichischen Rezepten steht „d“ oder „dk“ nach einer Zahl meist für dag: schreibe dann „dag“ und nenne es unter uncertain.
 - Unleserliche Ziffern oder Wörter: ersetze genau die unleserlichen Zeichen durch „?“ (z. B. „1?5 g Butter“) und nenne die Stelle unter uncertain. Nicht raten.
-- Zubereitung: ein Eintrag pro Schritt bzw. Aufzählungspunkt, in der Reihenfolge der Seite. Formuliere jeden Schritt knapp in eigenen Worten (nicht wörtlich abschreiben), aber übernimm alle Zahlen, Mengen, Zeiten, Temperaturen, Garstufen, Formgrößen und Querverweise („siehe S. 109“) exakt. Lass keinen Arbeitsschritt weg und füge keinen hinzu.
+- Zubereitung: ein Eintrag pro Schritt bzw. Aufzählungspunkt, in der Reihenfolge der Seite. Ohne Aufzählungszeichen, alle Zahlen, Zeiten, Temperaturen und Querverweise („siehe S. 109“) exakt. Lass keinen Arbeitsschritt weg und füge keinen hinzu.
 - Gibt es keine Zubereitung (z. B. kurzer Zettel), übernimm vorhandene Angaben wie „175° / 13 min. ca.“ wörtlich als Schritt.
 - yield: Mengenangabe wörtlich, z. B. „Zutaten für 1 Stollen“, „für ca. 50 Stück“, „ca. 60 Stück“. servings: die Zahl daraus (bei „ca. 70–75“ die erste Zahl), sonst null.
-- notes: Zusatzangaben am Rand oder im Kasten (Knetzeit, Teigruhe, Gehzeit, Backzeit, Haltbarkeit) knapp mit allen Zahlen exakt; längere Tipps kurz in eigenen Worten; handschriftliche Notizen (z. B. „2fach“, „3fache Menge“, Häkchen, eingekreiste Zahlen) mit dem Zusatz „(handschriftlich)“.
+- notes: Zusatzangaben am Rand oder im Kasten (Knetzeit, Teigruhe, Gehzeit, Backzeit, Haltbarkeit) mit allen Zahlen exakt; handschriftliche Notizen (z. B. „2fach“, „3fache Menge“, Häkchen, eingekreiste Zahlen) mit dem Zusatz „(handschriftlich)“.
 - page: Nummer des Fotos, auf dem das Rezept (beginnt).
 - uncertain: kurze deutsche Hinweise, was unsicher gelesen wurde. Leer, wenn alles sicher ist.
 - Ist auf einem Foto kein Rezept, gib dafür nichts zurück.`;
@@ -156,6 +156,10 @@ Deno.serve(async (req) => {
       const out = JSON.parse(text);
       return json({ model, secs: Math.round((Date.now() - started) / 1000), recipes: Array.isArray(out.recipes) ? out.recipes : [] });
     } catch {
+      // Google gibt urheberrechtlich geschützte Texte (z. B. gedruckte Kochbücher) nicht wörtlich wieder – das respektieren wir
+      if (cand?.finishReason === "RECITATION") {
+        return json({ code: "recitation", error: "Die Google-KI schreibt gedruckte Buchseiten aus Urheberrechtsgründen nicht ab." }, 422);
+      }
       tried.push(`${model}: Antwort unvollständig (${cand?.finishReason || "?"}, ${text.length} Zeichen)`);
       lastError = "Die KI-Antwort war unvollständig. Bitte noch einmal versuchen.";
       continue;
