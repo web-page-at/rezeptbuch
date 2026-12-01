@@ -1,0 +1,97 @@
+-- Rezeptbuch: gemeinsamer Speicher für Haushalte (Supabase)
+-- Einmal im SQL-Editor des Supabase-Projekts ausführen.
+-- Zugriff: Jedes Gerät meldet sich anonym an. Nur Mitglieder eines Haushalts sehen und ändern dessen Daten.
+-- Beitreten geht nur mit dem Einladungscode des Haushalts.
+
+create table if not exists public.households (
+  id uuid primary key default gen_random_uuid(),
+  invite_code text unique not null default upper(substr(md5(gen_random_uuid()::text), 1, 10)),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.members (
+  household_id uuid not null references public.households on delete cascade,
+  user_id uuid not null references auth.users on delete cascade,
+  joined_at timestamptz not null default now(),
+  primary key (household_id, user_id)
+);
+
+create table if not exists public.items (
+  household_id uuid not null references public.households on delete cascade,
+  kind text not null,
+  id text not null,
+  data jsonb,
+  deleted boolean not null default false,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  primary key (household_id, kind, id)
+);
+create index if not exists items_household_updated on public.items (household_id, updated_at);
+
+alter table public.households enable row level security;
+alter table public.members enable row level security;
+alter table public.items enable row level security;
+
+create or replace function public.is_member(h uuid) returns boolean
+language sql security definer stable set search_path = public as $$
+  select exists (select 1 from public.members where household_id = h and user_id = auth.uid());
+$$;
+
+drop policy if exists "Mitglieder lesen Haushalt" on public.households;
+create policy "Mitglieder lesen Haushalt" on public.households for select using (public.is_member(id));
+
+drop policy if exists "Mitglieder lesen Mitglieder" on public.members;
+create policy "Mitglieder lesen Mitglieder" on public.members for select using (public.is_member(household_id));
+drop policy if exists "Selbst austreten" on public.members;
+create policy "Selbst austreten" on public.members for delete using (user_id = auth.uid());
+
+drop policy if exists "Mitglieder lesen Daten" on public.items;
+create policy "Mitglieder lesen Daten" on public.items for select using (public.is_member(household_id));
+drop policy if exists "Mitglieder schreiben Daten" on public.items;
+create policy "Mitglieder schreiben Daten" on public.items for insert with check (public.is_member(household_id));
+drop policy if exists "Mitglieder ändern Daten" on public.items;
+create policy "Mitglieder ändern Daten" on public.items for update using (public.is_member(household_id)) with check (public.is_member(household_id));
+
+-- Zeitstempel und Autor setzt immer der Server
+create or replace function public.items_touch() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  new.updated_at := clock_timestamp();
+  new.updated_by := auth.uid();
+  return new;
+end $$;
+drop trigger if exists items_touch on public.items;
+create trigger items_touch before insert or update on public.items for each row execute function public.items_touch();
+
+create or replace function public.create_household() returns json
+language plpgsql security definer set search_path = public as $$
+declare h public.households;
+begin
+  if auth.uid() is null then raise exception 'Nicht angemeldet'; end if;
+  insert into public.households default values returning * into h;
+  insert into public.members (household_id, user_id) values (h.id, auth.uid());
+  return json_build_object('id', h.id, 'code', h.invite_code);
+end $$;
+
+create or replace function public.join_household(code text) returns json
+language plpgsql security definer set search_path = public as $$
+declare h public.households;
+begin
+  if auth.uid() is null then raise exception 'Nicht angemeldet'; end if;
+  select * into h from public.households where invite_code = upper(regexp_replace(code, '[^0-9A-Za-z]', '', 'g'));
+  if h.id is null then raise exception 'Einladungscode ungültig'; end if;
+  insert into public.members (household_id, user_id) values (h.id, auth.uid()) on conflict do nothing;
+  return json_build_object('id', h.id, 'code', h.invite_code);
+end $$;
+
+revoke all on function public.create_household() from public, anon;
+revoke all on function public.join_household(text) from public, anon;
+revoke all on function public.is_member(uuid) from public, anon;
+grant execute on function public.create_household() to authenticated;
+grant execute on function public.join_household(text) to authenticated;
+grant execute on function public.is_member(uuid) to authenticated;
+
+-- Live-Aktualisierung auf allen Geräten
+do $$ begin
+  alter publication supabase_realtime add table public.items;
+exception when duplicate_object then null; end $$;
