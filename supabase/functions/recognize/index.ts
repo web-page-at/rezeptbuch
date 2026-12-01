@@ -66,7 +66,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "Nur POST." }, 405);
 
-  const geminiKey = Deno.env.get("GEMINI_API_KEY");
+  const geminiKey = Deno.env.get("GEMINI_API_KEY") || Deno.env.get("gemini_key") || Deno.env.get("GEMINI_KEY");
   if (!geminiKey) return json({ error: "Die KI ist noch nicht eingerichtet (GEMINI_API_KEY fehlt)." }, 503);
 
   const url = Deno.env.get("SUPABASE_URL")!;
