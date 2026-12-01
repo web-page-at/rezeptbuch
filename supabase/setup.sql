@@ -28,6 +28,12 @@ create table if not exists public.items (
 );
 create index if not exists items_household_updated on public.items (household_id, updated_at);
 
+-- Zugriff über die App nur für angemeldete Geräte; was genau erlaubt ist, regeln die Richtlinien unten
+revoke all on public.households, public.members, public.items from anon;
+grant select on public.households to authenticated;
+grant select, delete on public.members to authenticated;
+grant select, insert, update on public.items to authenticated;
+
 alter table public.households enable row level security;
 alter table public.members enable row level security;
 alter table public.items enable row level security;
