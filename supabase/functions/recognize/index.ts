@@ -23,10 +23,10 @@ Strenge Regeln:
 - Zwischenüberschriften der Zutaten (z. B. TEIG, FÜLLE, GLASUR, RÜHRTEIG) als eigene Gruppe mit diesem Namen, sonst Gruppe mit leerem Namen.
 - Österreichische Einheiten beibehalten: dag/dkg (Dekagramm), dl, EL, TL, P./Pkg. (Packung), Msp., Stamperl. In handschriftlichen österreichischen Rezepten steht „d“ oder „dk“ nach einer Zahl meist für dag: schreibe dann „dag“ und nenne es unter uncertain.
 - Unleserliche Ziffern oder Wörter: ersetze genau die unleserlichen Zeichen durch „?“ (z. B. „1?5 g Butter“) und nenne die Stelle unter uncertain. Nicht raten.
-- Zubereitung: ein Eintrag pro Schritt bzw. Aufzählungspunkt, in der Reihenfolge der Seite, ohne Aufzählungszeichen. Querverweise wie „siehe S. 109“ beibehalten.
+- Zubereitung: ein Eintrag pro Schritt bzw. Aufzählungspunkt, in der Reihenfolge der Seite. Formuliere jeden Schritt knapp in eigenen Worten (nicht wörtlich abschreiben), aber übernimm alle Zahlen, Mengen, Zeiten, Temperaturen, Garstufen, Formgrößen und Querverweise („siehe S. 109“) exakt. Lass keinen Arbeitsschritt weg und füge keinen hinzu.
 - Gibt es keine Zubereitung (z. B. kurzer Zettel), übernimm vorhandene Angaben wie „175° / 13 min. ca.“ wörtlich als Schritt.
 - yield: Mengenangabe wörtlich, z. B. „Zutaten für 1 Stollen“, „für ca. 50 Stück“, „ca. 60 Stück“. servings: die Zahl daraus (bei „ca. 70–75“ die erste Zahl), sonst null.
-- notes: Zusatzangaben am Rand oder im Kasten (Knetzeit, Teigruhe, Gehzeit, Backzeit, Haltbarkeit, Tipps) wörtlich; handschriftliche Notizen (z. B. „2fach“, „3fache Menge“, Häkchen, eingekreiste Zahlen) mit dem Zusatz „(handschriftlich)“.
+- notes: Zusatzangaben am Rand oder im Kasten (Knetzeit, Teigruhe, Gehzeit, Backzeit, Haltbarkeit) knapp mit allen Zahlen exakt; längere Tipps kurz in eigenen Worten; handschriftliche Notizen (z. B. „2fach“, „3fache Menge“, Häkchen, eingekreiste Zahlen) mit dem Zusatz „(handschriftlich)“.
 - page: Nummer des Fotos, auf dem das Rezept (beginnt).
 - uncertain: kurze deutsche Hinweise, was unsicher gelesen wurde. Leer, wenn alles sicher ist.
 - Ist auf einem Foto kein Rezept, gib dafür nichts zurück.`;
@@ -95,9 +95,12 @@ Deno.serve(async (req) => {
   const flash = available
     .filter((n) => /^gemini-\d/.test(n) && /flash/.test(n) && !/(tts|image|audio|live|embedding|native|omni)/.test(n) && version(n) >= 3)
     .sort((a, b) => version(b) - version(a));
-  const full = flash.filter((n) => !/lite/.test(n)).slice(0, 3), lite = flash.filter((n) => /lite/.test(n)).slice(0, 2);
+  // abwechselnd großes und schnelles Modell: ausgelastete Modelle antworten sofort, langsame kosten Zeit
+  const full = flash.filter((n) => !/lite/.test(n)).slice(0, 4), lite = flash.filter((n) => /lite/.test(n)).slice(0, 3);
+  const mixed: string[] = [];
+  for (let i = 0; i < Math.max(full.length, lite.length); i++) { if (full[i]) mixed.push(full[i]); if (lite[i]) mixed.push(lite[i]); }
   const fallback = ["gemini-flash-latest", "gemini-flash-lite-latest"];
-  const models = [...new Set([Deno.env.get("GEMINI_MODEL") || "", ...full, ...lite, ...(available.length ? [] : fallback)].filter(Boolean))].slice(0, 5);
+  const models = [...new Set([Deno.env.get("GEMINI_MODEL") || "", ...mixed, ...(available.length ? [] : fallback)].filter(Boolean))].slice(0, 7);
   if (body.probe) return json({ models, available: flash.slice(0, 15) });
 
   const images = (body.images || []).filter((s): s is string => typeof s === "string" && s.startsWith("data:image/")).slice(0, 6);
@@ -126,7 +129,7 @@ Deno.serve(async (req) => {
     generationConfig.thinkingConfig = { thinkingLevel: "low" };
     generationConfig.maxOutputTokens = 32768;
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), Math.min(left - 4_000, 50_000));
+    const timer = setTimeout(() => ac.abort(), Math.min(left - 4_000, 40_000));
     let r: Response;
     try {
       r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
