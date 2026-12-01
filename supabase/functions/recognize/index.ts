@@ -94,9 +94,10 @@ Deno.serve(async (req) => {
     parts.push({ inline_data: { mime_type: d.slice(5, d.indexOf(";")) || "image/jpeg", data: d.slice(d.indexOf(",") + 1) } });
   });
 
-  const models = [Deno.env.get("GEMINI_MODEL"), "gemini-flash-latest", "gemini-2.5-flash"].filter(Boolean) as string[];
+  // Ist ein Modell ausgelastet oder nicht verfügbar, wird das nächste versucht
+  const models = [Deno.env.get("GEMINI_MODEL"), "gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"].filter(Boolean) as string[];
   let lastError = "Kein passendes KI-Modell gefunden.";
-  for (const model of models) {
+  for (const model of [...new Set(models)]) {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey },
@@ -107,15 +108,16 @@ Deno.serve(async (req) => {
     });
     const j = await r.json().catch(() => ({}));
     if (r.status === 404) { lastError = `Modell ${model} nicht verfügbar.`; continue; }
-    if (r.status === 429) return json({ error: "Die kostenlose KI ist gerade ausgelastet. Bitte in einer Minute noch einmal." }, 429);
+    if (r.status === 429 || r.status >= 500) { lastError = "Die kostenlose KI ist gerade ausgelastet. Bitte in einer Minute noch einmal."; continue; }
     if (!r.ok) return json({ error: "KI-Fehler: " + (j?.error?.message || r.status) }, 502);
     const text = (j?.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || "").join("");
     try {
       const out = JSON.parse(text);
       return json({ model, recipes: Array.isArray(out.recipes) ? out.recipes : [] });
     } catch {
-      return json({ error: "Die KI-Antwort war unvollständig. Bitte noch einmal versuchen." }, 502);
+      lastError = "Die KI-Antwort war unvollständig. Bitte noch einmal versuchen.";
+      continue;
     }
   }
-  return json({ error: lastError }, 502);
+  return json({ error: lastError }, 503);
 });
