@@ -1869,7 +1869,7 @@ function render() {
         : column({ inline: true, title: "", body: (suggestionsSection(false) || "") + empty("book", "Kein Rezept ausgewählt", "Wähle links ein Rezept aus.") }, "recipes-none"));
   } else {
     const top = stack[stack.length - 1];
-    const scr = top ? routeScreen(top, stack.length > 1 ? routeTitle(stack[stack.length - 2]) : rootTitle(UI.tab)) : rootScreen(UI.tab);
+    const scr = top ? routeScreen(top, stack.length > 1 ? routeTitle(stack[stack.length - 2]) : (UI.tab === "home" ? "Start" : rootTitle(UI.tab))) : rootScreen(UI.tab);
     content = column(scr, UI.tab + "-" + stack.length + (top ? top.v : ""));
   }
   const now = new Date();
@@ -3371,7 +3371,7 @@ function prefsScreen() {
   return { title: "Einstellungen", body, pageCls: "grouped narrow" };
 }
 const PREFS_A = {
-  openPrefs() { push({ v: "prefs" }); },
+  openPrefs() { UI.tab = "home"; UI.stacks.home = [{ v: "prefs" }]; UI.sheets = []; render(); },
   setLook(d) { prefSet("look", d.k); applyTheme(); render(); },
   setAccent(d) { prefSet("accent", d.k); applyTheme(); render(); },
 };
