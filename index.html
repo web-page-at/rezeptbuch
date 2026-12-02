@@ -158,6 +158,37 @@ html.pwa-root, body.pwa { background: var(--bg); overscroll-behavior: none; }
 .swatch { width: 38px; height: 38px; border-radius: 50%; background: linear-gradient(135deg, var(--sw) 50%, var(--sw2) 50%); display: grid; place-items: center; color: #fff; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
 .swatch.on { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--sw); }
 .swatch svg { width: 18px; height: 18px; filter: drop-shadow(0 1px 1px rgba(0,0,0,.4)); }
+/* Haushalt */
+.avatar { --av: var(--accent); width: 34px; height: 34px; border-radius: 50%; flex: none; display: inline-grid; place-items: center; background: var(--av); color: #fff; font-weight: 650; font-size: 15px; }
+.avatar.lg { width: 52px; height: 52px; font-size: 22px; box-shadow: 0 0 0 3px var(--surface); }
+.avatar.sm { width: 28px; height: 28px; font-size: 12.5px; box-shadow: 0 0 0 2px var(--surface); }
+.hh-hero { background: var(--surface); border-radius: 22px; padding: 22px 16px 18px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; background-image: linear-gradient(180deg, var(--accent-soft), transparent 70%); }
+.hh-stack { display: flex; margin-bottom: 4px; }
+.hh-stack .avatar + .avatar { margin-left: -12px; }
+.hh-badge { width: 60px; height: 60px; border-radius: 18px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); margin-bottom: 4px; }
+.hh-badge svg { width: 32px; height: 32px; }
+.hh-name { font-size: 24px; font-weight: 700; letter-spacing: -.02em; text-align: center; background: transparent; border: 0; border-radius: 10px; padding: 4px 8px; width: 100%; color: var(--label); }
+.hh-name:hover, .hh-name:focus { background: var(--fill); outline: none; }
+.hh-sub { color: var(--label-2); font-size: 14px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.sync-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--label-3); display: inline-block; }
+.sync-dot.ok { background: var(--green); } .sync-dot.busy { background: var(--blue); } .sync-dot.warn { background: var(--orange); } .sync-dot.err { background: var(--red); }
+.hh-join { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.hh-opt { background: var(--surface); border-radius: 18px; padding: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; }
+.hh-opt .ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); margin-bottom: 4px; }
+.hh-opt .ico svg { width: 20px; height: 20px; }
+.me-tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); vertical-align: 1px; margin-left: 4px; }
+.hh-push { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--label-3); flex: none; }
+.hh-push svg { width: 15px; height: 15px; }
+.hh-push.on { color: var(--accent); }
+.invite-card { background: var(--surface); border-radius: 18px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.ico-lg { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
+.ico-lg svg { width: 21px; height: 21px; }
+.invite-code { width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 14px; border-radius: 14px; border: 1.5px dashed var(--accent); background: var(--accent-soft); color: var(--label); font-size: 22px; font-weight: 700; letter-spacing: .08em; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.invite-code svg { width: 18px; height: 18px; color: var(--accent); }
+.plain-in { border: 0; background: transparent; padding: 0; font: inherit; color: var(--label); width: 100%; outline: none; }
+.hh-mini { display: flex; flex: none; }
+.hh-mini .avatar + .avatar { margin-left: -8px; }
+.app-ico { width: 44px; height: 44px; border-radius: 10px; flex: none; box-shadow: 0 0 0 1px var(--sep); }
 /* Start */
 .page.home { gap: 22px; }
 .home-date { color: var(--label-2); font-size: 15px; font-weight: 500; margin-top: -14px; }
@@ -2247,24 +2278,51 @@ function syncStatusCell() {
   }[st.state] || ["var(--label-3)", "Nicht verbunden", ""];
   return `<div class="cell"><span class="ico" style="background:${map[0]}">${ic("sync")}</span><span class="grow stack s2"><span>${map[1]}</span>${map[2] ? `<span class="caption">${esc(map[2])}</span>` : ""}</span><button class="btn small" data-act="syncNow">Jetzt</button></div>`;
 }
+const AV_COLORS = ["#2d7a5e", "#0a62c9", "#7a3fb8", "#c2185b", "#b25a00", "#0e7c86", "#c4291c"];
+function avColor(s) { let h = 0; for (const c of String(s || "?")) h = (h * 31 + c.charCodeAt(0)) >>> 0; return AV_COLORS[h % AV_COLORS.length]; }
+const avatar = (name, cls = "") => `<span class="avatar ${cls}" style="--av:${avColor(name)}" aria-hidden="true">${esc((name || "?").trim().slice(0, 1).toUpperCase() || "?")}</span>`;
+function syncLine() {
+  const st = UI.sync;
+  const m = { ok: ["ok", st.at ? "Abgeglichen " + relTime(st.at) : "Abgeglichen"], busy: ["busy", "Wird abgeglichen …"], idle: ["busy", "Wird verbunden …"], offline: ["warn", "Offline"], error: ["err", "Abgleich gestört"] }[st.state] || ["off", "Nicht verbunden"];
+  return `<span class="sync-dot ${m[0]}"></span>${esc(m[1])}`;
+}
 function householdScreenApp() {
   const meM = me();
-  const top = `${group("Haushalt", `<div class="cell"><input id="hh-name" value="${esc(S.household)}" data-input="householdName" aria-label="Name des Haushalts" placeholder="Name des Haushalts"></div>`)}
-    ${group("Profil", `<div class="cell"><label class="lbl" for="profile-name">Dein Name</label><input id="profile-name" value="${esc(meM.name)}" data-input="profileName" placeholder="Dein Name"></div>`, "Der Name erscheint bei den anderen im Verlauf, z. B. „" + esc(meM.name) + " hat Milch abgehakt“.")}`;
-  const tools = group("", navCell("push", "Verlauf der Änderungen", "history", "", `data-v="log"`) + navCell("push", "Doppelte Rezepte finden", "copy", "", `data-v="dups"`) + navCell("push", "Daten und Datenschutz", "lock", "", `data-v="settings"`));
-  let shared;
-  if (!SYNC_ON) {
-    shared = group("Gemeinsam nutzen", `<div class="cell"><span class="ico" style="background:var(--orange)">${ic("sync")}</span><span class="grow stack s2"><span>Nur auf diesem Handy gespeichert</span><span class="caption">Der Abgleich zwischen den Handys ist noch nicht eingerichtet.</span></span></div>`, "Bis dahin bleiben alle Daten auf diesem Handy.");
-  } else if (!S.sync) {
-    shared = group("Gemeinsam nutzen", `<button class="cell btncell indent" data-act="syncCreate"><span class="ico">${ic("people")}</span>Gemeinsamen Haushalt erstellen</button><button class="cell btncell indent" data-act="syncJoinOpen"><span class="ico">${ic("personplus")}</span>Mit Einladungscode beitreten</button>${UI.sync.state === "error" || UI.sync.state === "offline" ? syncStatusCell() : ""}`,
-      "Erstelle einen Haushalt und lade die anderen per Link ein. Danach sehen alle dieselben Rezepte, Pläne und Listen – Änderungen erscheinen sofort auf allen Handys. Es braucht kein Konto: Jedes Handy wird über den Einladungscode Mitglied.");
-  } else {
-    const members = S.members.map(m => `<div class="cell"><span class="ico" style="background:${m.role === "owner" ? "var(--accent)" : "var(--purple)"};border-radius:50%">${esc((m.name || "?").slice(0, 1).toUpperCase())}</span><span class="grow stack s2"><span>${esc(m.name)}${m.id === meM.id ? ` <span class="caption">(du)</span>` : ""}</span><span class="caption">${m.role === "owner" ? "Hat den Haushalt erstellt" : "Mitglied"}</span></span></div>`).join("");
-    shared = group("Mitglieder", members + `<button class="cell btncell indent" data-act="syncInvite"><span class="ico">${ic("personplus")}</span>Jemanden einladen</button>`, `Einladungscode: <b class="tnum">${esc(prettyCode(S.sync.code))}</b>. Wer den Code oder Link hat, kann beitreten – teile ihn nur mit deinem Haushalt.`)
-      + group("Abgleich", syncStatusCell(), "Alles im Haushalt ist für alle Mitglieder sichtbar und bearbeitbar. Die Daten liegen verschlüsselt übertragen bei Supabase (Server in der EU (Irland)) und auf jedem Handy. Ohne Internet arbeitest du normal weiter.")
-      + group("", `<button class="cell destructive" data-act="syncLeaveAsk">Haushalt verlassen</button>`, "Deine Daten bleiben auf diesem Handy. Die anderen behalten alles.");
+  const nameIn = `<input class="hh-name" id="hh-name" value="${esc(S.household)}" data-input="householdName" aria-label="Name des Haushalts" placeholder="Name des Haushalts">`;
+  const tools = group("", navCell("push", "Verlauf der Änderungen", "history", "", `data-v="log"`) + navCell("push", "Doppelte Rezepte finden", "copy", "", `data-v="dups"`));
+  const profile = group("Du", `<div class="cell">${avatar(meM.name)}<span class="grow stack s2"><label class="caption" for="profile-name">Dein Name</label><input id="profile-name" class="plain-in" value="${esc(meM.name)}" data-input="profileName" placeholder="Dein Name"></span>${ic("pencil", "chev")}</div>`,
+    "So heißt du bei den anderen – im Verlauf, bei Aufgaben und Nachrichten.");
+  if (!SYNC_ON || !S.sync) {
+    const hero = `<div class="hh-hero"><div class="hh-badge">${ic("house")}</div>${nameIn}
+      <div class="hh-sub">${SYNC_ON ? "Noch nicht mit anderen geteilt" : "Nur auf diesem Handy gespeichert"}</div></div>`;
+    const join = SYNC_ON ? `<div class="hh-join">
+        <button class="hh-opt" data-act="syncCreate"><span class="ico">${ic("people")}</span><b>Haushalt erstellen</b><span class="caption">und die anderen per Link einladen</span></button>
+        <button class="hh-opt" data-act="syncJoinOpen"><span class="ico">${ic("personplus")}</span><b>Beitreten</b><span class="caption">mit einem Einladungscode</span></button></div>
+      <div class="group-f" style="margin-top:-6px">Danach sehen alle dieselben Rezepte, Pläne, Listen und Aufgaben – Änderungen erscheinen sofort auf allen Handys. Ein Konto braucht es nicht.</div>
+      ${UI.sync.state === "error" || UI.sync.state === "offline" ? group("", syncStatusCell()) : ""}` : "";
+    return { title: "Haushalt", body: hero + join + profile + tools, pageCls: "grouped narrow" };
   }
-  return { title: "Haushalt", body: top + shared + tools, pageCls: "grouped narrow" };
+  const n = S.members.length;
+  const hero = `<div class="hh-hero"><div class="hh-stack">${S.members.slice(0, 5).map(m => avatar(m.name, "lg")).join("")}</div>${nameIn}
+    <div class="hh-sub">${n} Mitglied${n === 1 ? "" : "er"} · ${syncLine()}</div></div>`;
+  const members = S.members.map(m => {
+    const mine = m.id === meM.id;
+    const bell = mine ? pushState() === "on" : !!m.push;
+    return `<div class="cell">${avatar(m.name)}<span class="grow stack s2"><span>${esc(m.name || "Ohne Namen")}${mine ? ` <span class="me-tag">Du</span>` : ""}</span>
+      <span class="caption">${m.role === "owner" ? "Hat den Haushalt erstellt" : "Mitglied"}</span></span>
+      <span class="hh-push ${bell ? "on" : ""}" title="${bell ? "Bekommt Mitteilungen" : "Mitteilungen aus"}">${ic("bell")}${bell ? "An" : "Aus"}</span></div>`;
+  }).join("");
+  const invite = `<div class="invite-card">
+      <div class="row" style="gap:12px"><span class="ico-lg">${ic("personplus")}</span><span class="grow stack s2"><b>Jemanden einladen</b><span class="caption">Wer den Code hat, kann beitreten – teile ihn nur mit deinem Haushalt.</span></span></div>
+      <button class="invite-code tnum" data-act="copyInvite" aria-label="Einladungscode kopieren">${esc(prettyCode(S.sync.code))}${ic("copy")}</button>
+      <div class="row" style="gap:8px"><button class="btn small prom grow" data-act="syncInvite">${ic("share")}Einladung senden</button><button class="btn small" data-act="copyInvite">${ic("copy")}Kopieren</button></div></div>`;
+  const body = hero
+    + group("Mitglieder", members, "„An“ heißt: bekommt Mitteilungen bei neuen Nachrichten und Aufgaben.")
+    + invite + profile
+    + group("Abgleich", syncStatusCell(), "Alles im Haushalt ist für alle Mitglieder sichtbar und bearbeitbar. Die Daten werden verschlüsselt übertragen und liegen bei Supabase (Server in der EU, Irland) und auf jedem Handy. Ohne Internet arbeitest du normal weiter.")
+    + tools
+    + group("", `<button class="cell destructive" data-act="syncLeaveAsk">Haushalt verlassen</button>`, "Deine Daten bleiben auf diesem Handy. Die anderen behalten alles.");
+  return { title: "Haushalt", body, pageCls: "grouped narrow" };
 }
 function settingsScreenApp() {
   const st = S.settings;
@@ -3248,7 +3306,7 @@ const PUSH_A = {
   pushOn() { pushEnable(); },
   pushOff() { pushDisable(); },
   pushTest() {
-    navigator.serviceWorker.ready.then(reg => reg.showNotification("Rezeptbuch", { body: "So sieht eine Mitteilung aus. Nachrichten von den anderen im Haushalt kommen genauso.", icon: "icons/icon-192.png", tag: "test" }))
+    navigator.serviceWorker.ready.then(reg => reg.showNotification("Rezeptbuch", { body: "So sieht eine Mitteilung aus. Nachrichten von den anderen im Haushalt kommen genauso.", icon: `icons/icon-${ACCENTS[prefGet("accent", "green")] ? prefGet("accent", "green") : "green"}-192.png`, tag: "test" }))
       .then(() => toast("Test-Mitteilung gesendet – schau oben oder in der Mitteilungszentrale."), () => toast("Test-Mitteilung ging nicht. Sind Mitteilungen erlaubt?", true));
   },
 };
@@ -3282,6 +3340,10 @@ function applyTheme() {
   app.style.setProperty("--accent", dark ? acc[2] : acc[1]);
   app.style.setProperty("--on-accent", dark ? acc[3] : "#ffffff");
   app.style.setProperty("--accent-soft", `color-mix(in srgb, ${dark ? acc[2] : acc[1]} ${dark ? 18 : 14}%, transparent)`);
+  // App-Symbol und Manifest in der App-Farbe (für „Zum Home-Bildschirm“)
+  const key = ACCENTS[prefGet("accent", "green")] ? prefGet("accent", "green") : "green";
+  const setL = (sel, href) => { const l = document.querySelector(sel); if (l && !l.href.endsWith(href)) l.setAttribute("href", href); };
+  if (PWA) { setL('link[rel="apple-touch-icon"]', `icons/icon-${key}-180.png`); setL('link[rel="icon"]', `icons/icon-${key}-192.png`); setL('link[rel="manifest"]', `manifest-${key}.webmanifest`); }
   const meta = document.querySelector('meta[name="theme-color"]:not([media])');
   if (meta) meta.content = dark ? "#000000" : "#f2f2f7";
 }
@@ -3292,17 +3354,18 @@ function prefsScreen() {
   const look = prefGet("look", "system"), accent = prefGet("accent", "green");
   const looks = `<div class="cell"><div class="picker grow">${Object.entries(LOOKS).map(([k, l]) => `<button data-act="setLook" data-k="${k}" aria-pressed="${look === k}">${l}</button>`).join("")}</div></div>`;
   const swatches = `<div class="cell"><div class="swatches">${Object.entries(ACCENTS).map(([k, [l, c1, c2]]) => `<button class="swatch ${accent === k ? "on" : ""}" data-act="setAccent" data-k="${k}" aria-label="${l}" aria-pressed="${accent === k}" style="--sw:${c1};--sw2:${c2}">${accent === k ? ic("check") : ""}</button>`).join("")}</div></div>
-    <div class="cell"><span class="grow">Farbe</span><span class="val">${esc(ACCENTS[accent] ? ACCENTS[accent][0] : "Grün")}</span></div>`;
+    <div class="cell"><img class="app-ico" src="icons/icon-${ACCENTS[accent] ? accent : "green"}-180.png" alt=""><span class="grow stack s2"><span>App-Symbol</span><span class="caption">${esc(ACCENTS[accent] ? ACCENTS[accent][0] : "Grün")}</span></span></div>`;
   const preview = `<div class="cell"><div class="row grow" style="gap:8px;flex-wrap:wrap"><button class="btn small prom" tabindex="-1">Hinzufügen</button><span class="chip accent">${ic("leaf")}Beispiel</span><span class="link">Link</span><span class="check on" style="pointer-events:none">${ic("check")}</span></div></div>`;
-  const hh = S.sync ? (S.household || "Haushalt") + " · " + S.members.length + " Mitglied" + (S.members.length === 1 ? "" : "er") : "nicht verbunden";
+  const hhCell = `<button class="cell hh-cell" data-act="push" data-v="household"><span class="hh-mini">${S.sync ? S.members.slice(0, 4).map(m => avatar(m.name, "sm")).join("") : `<span class="ico">${ic("house")}</span>`}</span>
+      <span class="grow stack s2"><span>${esc(S.household || "Haushalt")}</span><span class="caption">${S.sync ? S.members.length + " Mitglied" + (S.members.length === 1 ? "" : "er") + " · " + esc(S.members.map(m => m.name).filter(Boolean).join(", ")) : "Noch nicht geteilt"}</span></span>${ic("chevR", "chev")}</button>`;
   const ps = pushState();
   const pushCell = ps === "on" ? `<div class="cell"><span class="grow">Mitteilungen auf diesem Gerät</span><span class="val">An</span></div><button class="cell btncell" data-act="pushOff">Ausschalten</button>`
     : ps === "off" ? `<button class="cell btncell indent" data-act="pushOn"><span class="ico">${ic("bell")}</span>Mitteilungen einschalten</button>`
     : `<div class="cell"><span class="grow footnote" style="padding:0">${ps === "denied" ? "In den iPhone-Einstellungen ausgeschaltet (Einstellungen → Mitteilungen → Rezeptbuch)." : ps === "needInstall" ? "Erst die App zum Home-Bildschirm hinzufügen und von dort öffnen." : "Auf diesem Gerät nicht verfügbar."}</span></div>`;
   const body = `
     ${group("Erscheinungsbild", looks, "„Automatisch“ folgt der Einstellung des iPhones (Hell am Tag, Dunkel in der Nacht).")}
-    ${group("Farbe der App", swatches + preview, "Gilt nur auf diesem Gerät – jede:r im Haushalt kann eine eigene Farbe wählen.")}
-    ${group("Haushalt", navCell("push", "Haushalt verwalten", "people", esc(hh), `data-v="household"`), "Name, Mitglieder, Einladungscode, Abgleich und Verlauf.")}
+    ${group("Farbe der App", swatches + preview, "Gilt nur auf diesem Gerät – jede:r im Haushalt kann eine eigene Farbe wählen. " + (isIOS() ? "Das Symbol auf dem Home-Bildschirm übernimmt das iPhone nur beim Hinzufügen; ein schon hinzugefügtes Symbol bleibt, wie es war." : "Das Symbol auf dem Home-Bildschirm passt sich an, sobald das Handy die App aktualisiert, oder beim nächsten Hinzufügen."))}
+    ${group("Haushalt", hhCell, "Name, Mitglieder, Einladungscode, Abgleich und Verlauf.")}
     ${group("Mitteilungen", pushCell, "Bei neuen Nachrichten, zugeteilten Aufgaben und wenn etwas fällig ist.")}
     ${group("", navCell("push", "Daten und Datenschutz", "lock", "", `data-v="settings"`))}`;
   return { title: "Einstellungen", body, pageCls: "grouped narrow" };
@@ -3676,8 +3739,9 @@ const A = {
   syncCreate() { syncCreate(); },
   syncJoinOpen() { UI.sheets.push({ v: "join", code: "" }); render(); },
   syncJoinGo() { const c = (topSheet().code || "").replace(/[^0-9A-Za-z]/g, ""); if (c.length < 6) { toast("Bitte den ganzen Code eingeben.", true); return; } syncJoin(c); },
-  syncInvite() { shareOut({ title: "Einladung zu unserem Rezeptbuch", text: `Komm in unseren Rezeptbuch-Haushalt „${S.household}“: ${inviteLink()}\n\nOder in der App unter Haushalt → „Mit Einladungscode beitreten“: ${prettyCode(S.sync.code)}` }); },
+  syncInvite() { shareOut({ title: "Einladung zu unserem Rezeptbuch", text: `Komm in unseren Rezeptbuch-Haushalt „${S.household}“: ${inviteLink()}\n\nOder in der App unter Einstellungen → Haushalt → „Beitreten“: ${prettyCode(S.sync.code)}` }); },
   syncLeaveAsk() { alertBox("Haushalt verlassen?", "Du siehst danach keine Änderungen der anderen mehr. Deine Daten bleiben auf diesem Handy.", [{ label: "Abbrechen" }, { label: "Verlassen", style: "red", run: () => syncLeave() }]); },
+  copyInvite(d, el) { if (S.sync) copyText(prettyCode(S.sync.code), el); },
   syncNow() { if (S.sync) syncSoon(0); else toast("Noch kein gemeinsamer Haushalt."); },
   shareNative(d) {
     const sh = topSheet();

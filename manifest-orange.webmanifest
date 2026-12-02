@@ -1,0 +1,31 @@
+{
+  "name": "Rezeptbuch",
+  "short_name": "Rezeptbuch",
+  "description": "Rezepte, Speiseplan und Einkaufsliste für den Haushalt.",
+  "lang": "de",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f2f2f7",
+  "theme_color": "#b25a00",
+  "icons": [
+    {
+      "src": "icons/icon-orange-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-orange-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-orange-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
