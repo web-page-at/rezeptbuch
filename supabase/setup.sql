@@ -166,3 +166,21 @@ select cron.schedule('rezeptbuch-faellig', '0 6 * * *', $job$
     body := '{"action":"due"}'::jsonb
   );
 $job$);
+
+-- Aufgaben mit Uhrzeit: 30 Minuten vorher erinnern (alle 5 Minuten prüfen, jede Erinnerung nur einmal)
+create table if not exists public.push_sent (
+  key text primary key,
+  at timestamptz not null default now()
+);
+alter table public.push_sent enable row level security;
+revoke all on public.push_sent from anon, authenticated;
+grant select, insert, delete on public.push_sent to service_role;
+select cron.schedule('rezeptbuch-bald-faellig', '*/5 * * * *', $job$
+  select net.http_post(
+    url := 'https://srjszromdesrauutxszm.supabase.co/functions/v1/notify',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron', (select cron_secret from public.push_config where id = 1)),
+    body := '{"action":"soon"}'::jsonb
+  );
+$job$);
+-- alte Einträge aufräumen
+select cron.schedule('rezeptbuch-aufraeumen', '30 3 * * *', $job$ delete from public.push_sent where at < now() - interval '3 days'; $job$);

@@ -52,10 +52,39 @@ async function sendDue(admin: any, cfg: Cfg, onlyHousehold: string | null) {
     let subs = subsCache.get(t.household_id)!;
     const who = t.data.assignee ? String(t.data.assignee) : "";
     if (who && subs.some((s) => s.member_name === who)) subs = subs.filter((s) => s.member_name === who);
-    const r = await push(admin, cfg, subs, { title: "Heute fällig", body: clip(t.data.text, 200) + (who ? ` (für ${who})` : ""), tag: "due-" + t.id, open: "tasks" });
+    const time = t.data.dueTime ? ` – bis ${t.data.dueTime} Uhr` : "";
+    const r = await push(admin, cfg, subs, { title: "Heute fällig", body: clip(t.data.text, 200) + time + (who ? ` (für ${who})` : ""), tag: "due-" + t.id, open: "tasks" });
     sent += r.sent;
   }
   return { today, due: open.length, sent };
+}
+
+// Aufgaben mit Uhrzeit: 30 Minuten vorher erinnern (läuft alle 5 Minuten, jede Erinnerung nur einmal)
+async function sendSoon(admin: any, cfg: Cfg) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Vienna", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(new Date()).map((p) => [p.type, p.value]));
+  const today = `${parts.year}-${parts.month}-${parts.day}`, now = Number(parts.hour) * 60 + Number(parts.minute);
+  const { data: todos, error } = await admin.from("items").select("household_id, id, data").eq("kind", "todo").eq("deleted", false).eq("data->>due", today);
+  if (error) return { error: error.message };
+  let sent = 0, due = 0;
+  for (const t of todos || []) {
+    const d = t.data || {};
+    if (d.done || !/^\d\d:\d\d$/.test(d.dueTime || "")) continue;
+    const at = Number(d.dueTime.slice(0, 2)) * 60 + Number(d.dueTime.slice(3));
+    if (now < at - 30 || now >= at) continue;
+    const key = `${t.household_id}|${t.id}|${today} ${d.dueTime}`;
+    const { error: dup } = await admin.from("push_sent").insert({ key });
+    if (dup) continue; // schon erinnert
+    due++;
+    let { data: subs } = await admin.from("push_subs").select("endpoint, p256dh, auth, member_name").eq("household_id", t.household_id);
+    subs = subs || [];
+    const who = d.assignee ? String(d.assignee) : "";
+    if (who && subs.some((s: Sub) => s.member_name === who)) subs = subs.filter((s: Sub) => s.member_name === who);
+    const left = at - now;
+    const r = await push(admin, cfg, subs, { title: `Bis ${d.dueTime} Uhr erledigen`, body: clip(d.text, 200) + ` – noch ${left} Minute${left === 1 ? "" : "n"}` + (who ? ` (für ${who})` : ""), tag: "soon-" + t.id, open: "tasks" });
+    sent += r.sent;
+  }
+  return { today, now: `${parts.hour}:${parts.minute}`, due, sent };
 }
 
 Deno.serve(async (req) => {
@@ -75,7 +104,7 @@ Deno.serve(async (req) => {
   if (cronHeader) {
     const { data: c } = await admin.from("push_config").select("public_key, private_key, cron_secret").eq("id", 1).maybeSingle();
     if (!c || !c.cron_secret || c.cron_secret !== cronHeader) return json({ error: "Nicht erlaubt." }, 401);
-    return json(await sendDue(admin, c, null));
+    return json(body.action === "soon" ? await sendSoon(admin, c) : await sendDue(admin, c, null));
   }
 
   const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
