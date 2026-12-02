@@ -786,7 +786,7 @@ const CATS = { breakfast: ["Frühstück", "sunrise"], lunch: ["Mittagessen", "su
 const SLOTS = { breakfast: ["Frühstück", "sunrise"], lunch: ["Mittagessen", "sun"], dinner: ["Abendessen", "moon"], snack: ["Zwischenmahlzeit", "carrot"] };
 const DIFF = { unknown: "Unbekannt", easy: "Einfach", medium: "Mittel", hard: "Anspruchsvoll" };
 const ALLERGENS = { gluten: "Gluten", crustaceans: "Krebstiere", eggs: "Eier", fish: "Fisch", peanuts: "Erdnüsse", soy: "Soja", milk: "Milch/Laktose", nuts: "Schalenfrüchte", celery: "Sellerie", mustard: "Senf", sesame: "Sesam", sulphites: "Sulfite", lupin: "Lupinen", molluscs: "Weichtiere" };
-const DIETS = { vegetarian: "Vegetarisch", vegan: "Vegan", glutenFree: "Glutenfrei", lactoseFree: "Laktosefrei" };
+const DIETS = { vegan: "Vegan", glutenFree: "Glutenfrei", lactoseFree: "Laktosefrei" };
 const SEASONS = { spring: "Frühling", summer: "Sommer", autumn: "Herbst", winter: "Winter" };
 const SOURCE_KINDS = { book: "Buch", website: "Webseite", photo: "Foto", handwritten: "Handschriftlich", own: "Eigenes Rezept", other: "Sonstiges" };
 const SUG_FIELDS = { category: "Mahlzeit", cuisine: "Küche", mainIngredient: "Hauptzutat", diet: "Ernährungsweise", season: "Saison", collection: "Sammlung", difficulty: "Schwierigkeit", tag: "Schlagwort" };
@@ -1144,7 +1144,6 @@ function classify(d) {
   else if (/haferflocken|musli|porridge|fruhstuck/.test(all)) add("category", "breakfast", "Typische Frühstückszutaten erkannt.");
   const sea = seasonalProduce().filter(p => all.includes(stem(fold(p))));
   if (sea.length) add("season", seasonNow(), `Enthält Saisonware: ${sea.slice(0, 3).join(", ")}.`);
-  if (!/hahnchen|huhn|rind|schwein|hack|speck|schinken|wurst|lachs|thunfisch|fisch|garnele|pute|gelatine/.test(all)) add("diet", "vegetarian", "Keine Fleisch- oder Fischzutat erkannt. Bitte selbst bestätigen.");
   if (/backofen|ofen/.test(all) && /kuchen|blech/.test(all)) add("collection", "Backen", "Wird im Ofen gebacken.");
   return sug;
 }
@@ -1204,7 +1203,7 @@ function sampleRecipes() {
       step("Kürbis und Gemüsebrühe dazugeben. Zugedeckt 20 Minuten köcheln lassen, bis der Kürbis weich ist.", "Kürbis lässt sich mit einer Gabel leicht zerdrücken."),
       step("Kokosmilch einrühren und alles fein pürieren. Mit Salz und Pfeffer abschmecken.")],
     equipment: ["Großer Topf", "Pürierstab"], storage: "Im Kühlschrank 2–3 Tage haltbar, lässt sich einfrieren.", makeAhead: "Lässt sich gut am Vortag kochen.",
-    diets: ["vegan", "vegetarian"], allergens: { contains: ["celery"], free: [], subs: { celery: "Gemüsebrühe ohne Sellerie verwenden" } }, collections: ["Herbst"],
+    diets: ["vegan"], allergens: { contains: ["celery"], free: [], subs: { celery: "Gemüsebrühe ohne Sellerie verwenden" } }, collections: ["Herbst"],
     source: { kind: "own", title: "Beispieldaten", url: "" }, sample: true, favorite: true,
   });
   const b = blankRecipe();
@@ -1215,7 +1214,7 @@ function sampleRecipes() {
     steps: [step("Zwiebel und Knoblauch schälen und fein hacken."), step("Olivenöl in einer Pfanne erhitzen, Zwiebel und Knoblauch 2–3 Minuten andünsten."),
       step("Gehackte Tomaten dazugeben, salzen und pfeffern und 15 Minuten offen köcheln lassen."), step("Inzwischen Spaghetti in reichlich Salzwasser nach Packungsangabe kochen und abgießen."),
       step("Spaghetti mit der Sauce mischen, mit Parmesan und Basilikum servieren.")],
-    equipment: ["Großer Topf", "Pfanne", "Sieb"], diets: ["vegetarian"],
+    equipment: ["Großer Topf", "Pfanne", "Sieb"], diets: [],
     allergens: { contains: ["gluten", "milk"], free: [], subs: { gluten: "Glutenfreie Nudeln", milk: "Parmesan weglassen oder Hefeflocken" } }, collections: ["Schnell"],
     source: { kind: "own", title: "Beispieldaten", url: "" }, sample: true, lastUsed: Date.now() - 3 * DAY, rating: 4,
   });
@@ -1227,7 +1226,7 @@ function sampleRecipes() {
     steps: [step("Backofen auf 200 °C Ober-/Unterhitze vorheizen."), step("Kartoffeln waschen und in Spalten schneiden. Paprika, Zucchini und Zwiebeln in grobe Stücke schneiden."),
       step("Gemüse mit Olivenöl, Paprikapulver und Salz mischen und auf einem Backblech verteilen."), step("Im Ofen bei 200 °C 20 Minuten backen.", "Kartoffeln sind am Rand leicht gebräunt."),
       step("Feta darüberbröseln und weitere 10 Minuten backen, bis die Kartoffeln weich sind.")],
-    equipment: ["Backofen", "Backblech"], storage: "Reste im Kühlschrank 2 Tage haltbar.", diets: ["vegetarian", "glutenFree"],
+    equipment: ["Backofen", "Backblech"], storage: "Reste im Kühlschrank 2 Tage haltbar.", diets: ["glutenFree"],
     allergens: { contains: ["milk"], free: ["gluten"], subs: {} }, collections: ["Blechgerichte"],
     source: { kind: "own", title: "Beispieldaten", url: "" }, sample: true, lastUsed: Date.now() - 6 * DAY,
   });
@@ -1940,7 +1939,7 @@ function detailScreen(rt) {
       <div class="row wrap" style="gap:8px">${r.sample ? sampleBadge() : ""}${r.archived ? chip("Archiviert", "archive") : ""}${r.updatedBy && !r.sample ? chip("Zuletzt geändert von " + r.updatedBy, "people") : ""}</div>
       <h1 class="largetitle">${esc(r.title)}</h1>${r.summary ? `<div class="sub">${esc(r.summary)}</div>` : ""}</div>`;
   const chips = `<div class="chips">${chip("Vorbereitung: " + minutesText(r.prep), "list")}${chip("Kochen: " + minutesText(r.cook), "flame")}${chip("Gesamt: " + minutesText(totalMinutes(r)), "clock")}${chip("Schwierigkeit: " + DIFF[r.difficulty], "bars")}
-    ${r.diets.slice().sort().map(d => chip(DIETS[d], "leaf", "green")).join("")}${r.categories.map(c => chip(CATS[c][0], CATS[c][1])).join("")}${r.rating ? chip("★".repeat(r.rating), "", "yellow") : ""}</div>`;
+    ${r.diets.filter(d => DIETS[d]).sort().map(d => chip(DIETS[d], "leaf", "green")).join("")}${r.categories.map(c => chip(CATS[c][0], CATS[c][1])).join("")}${r.rating ? chip("★".repeat(r.rating), "", "yellow") : ""}</div>`;
   const ingr = `<div class="stack">
       <h2 class="h2">Zutaten</h2>
       <div class="card stack s6">${r.servings ? `<div class="row"><b class="grow tnum" style="font-size:17px">${servings} Portionen</b>${stepper(servings, "servDec", "servInc", 1, 50, `data-id="${r.id}"`)}</div>` : unc("Portionenzahl unbekannt – im Editor ergänzen, um Mengen umzurechnen.", true)}
@@ -1991,6 +1990,7 @@ function detailScreen(rt) {
   return { title: r.title, inline: true, right, body, footer, pageCls: "" };
 }
 function suggestionRow(s, extra) {
+  if (s.field === "diet" && !DIETS[s.value]) return "";
   const val = s.field === "category" ? CATS[s.value]?.[0] : s.field === "diet" ? DIETS[s.value] : s.field === "season" ? SEASONS[s.value] : s.field === "difficulty" ? DIFF[s.value] : s.value;
   return `<div class="card tint-purple row top" style="padding:10px 12px"><div class="grow stack s2"><b style="font-weight:600">${SUG_FIELDS[s.field]}: ${esc(val)}</b><span class="caption">${esc(s.reason)}</span><span class="caption" style="color:var(--purple)">${esc(s.origin)}</span></div>
     <button class="iconbtn" style="color:var(--green);background:var(--green-soft)" data-act="sugAccept" data-sid="${s.id}" ${extra} aria-label="Vorschlag übernehmen">${ic("check")}</button>
@@ -3935,6 +3935,14 @@ function bindStage() {
   try { const d = localStorage.getItem(STORE_KEY + "-dev"); if (d && DEVICES[d]) UI.deviceKind = d; } catch (e) { }
   if (PWA) {
     try { const stored = await idbGet(); if (stored && stored.v === 1) S = stored; else save(); } catch (e) { /* ohne IndexedDB: Daten nur bis zum Schließen */ }
+    // „Vegetarisch“ gibt es nicht mehr: aus gespeicherten Rezepten und Vorschlägen entfernen
+    let vegGone = false;
+    for (const r of S.recipes || []) {
+      if ((r.diets || []).includes("vegetarian")) { r.diets = r.diets.filter(d => d !== "vegetarian"); vegGone = true; }
+      const sg = (r.suggestions || []).filter(s => !(s.field === "diet" && s.value === "vegetarian"));
+      if (r.suggestions && sg.length !== r.suggestions.length) { r.suggestions = sg; vegGone = true; }
+    }
+    if (vegGone) save();
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { }
   }
   layoutStage();
