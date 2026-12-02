@@ -154,6 +154,31 @@ html.pwa-root, body.pwa { background: var(--bg); overscroll-behavior: none; }
 .tabbar { flex: none; display: flex; justify-content: space-around; background: var(--bar); backdrop-filter: blur(20px) saturate(1.6); -webkit-backdrop-filter: blur(20px) saturate(1.6); border-top: .5px solid var(--sep); padding: 6px 4px calc(20px + env(safe-area-inset-bottom, 0px)); position: relative; z-index: 20; }
 .app:not(.in-device) .tabbar { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
 .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; font-weight: 500; color: var(--label-2); padding: 2px 0; letter-spacing: .01em; }
+/* Start */
+.page.home { gap: 22px; }
+.home-date { color: var(--label-2); font-size: 15px; font-weight: 500; margin-top: -14px; }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.tile { background: var(--surface); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; min-width: 0; }
+.tile .ti { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; margin-bottom: 2px; }
+.tile .ti svg { width: 19px; height: 19px; }
+.tile b { font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--label); }
+.tile .l { font-size: 12.5px; line-height: 1.25; color: var(--label-2); }
+.ti.g { background: var(--green-soft); color: var(--green); }
+.ti.o { background: var(--orange-soft); color: var(--orange); }
+.ti.p { background: var(--purple-soft); color: var(--purple); }
+.meal-hero { background: var(--surface); border-radius: 20px; overflow: hidden; }
+.mh-main { display: block; width: 100%; text-align: left; }
+.mh-img { aspect-ratio: 2 / 1; max-height: 210px; width: 100%; overflow: hidden; background: var(--fill); }
+.mh-img img, .mh-img svg { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mh-body { padding: 12px 16px 2px; display: flex; flex-direction: column; gap: 3px; }
+.mh-slot { font-size: 13px; font-weight: 600; color: var(--accent); display: flex; gap: 5px; align-items: center; }
+.mh-slot svg { width: 15px; height: 15px; }
+.mh-title { font-size: 22px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; color: var(--label); }
+.mh-acts { display: flex; gap: 8px; padding: 10px 16px 14px; flex-wrap: wrap; }
+.mh-acts:empty { display: none; }
+.meal-empty { width: 100%; border: 1.5px dashed var(--sep); border-radius: 18px; padding: 20px 16px; display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--label-2); font-size: 15px; }
+.meal-empty svg { width: 28px; height: 28px; color: var(--accent); }
+.card.row > svg { width: 20px; height: 20px; color: var(--accent); flex: none; }
 .tab { position: relative; }
 .tab-badge { position: absolute; top: 0; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px; background: var(--red); color: #fff; font: 600 11px/17px -apple-system, system-ui, sans-serif; font-style: normal; text-align: center; }
 .side-item { position: relative; }
@@ -1854,28 +1879,55 @@ function carousel(title, recs) {
   if (!recs.length) return "";
   return `<div class="stack s6"><div class="h3">${esc(title)}</div><div class="carousel">${recs.map(r => `<button class="rc" data-act="openRecipe" data-id="${r.id}">${thumb(r, 148)}<span class="t">${esc(r.title)}</span>${r.sample ? sampleBadge() : ""}</button>`).join("")}</div></div>`;
 }
+function mealHero(e) {
+  const r = recipeById(e.recipeId), t = r ? totalMinutes(r) : null;
+  const img = r && r.photo && r.photo.startsWith("data:") ? `<img src="${r.photo}" alt="">` : art(r ? r.art : "", e.title);
+  const miss = missingFor(e);
+  return `<div class="meal-hero">
+    <button class="mh-main" data-act="openRecipe" data-id="${e.recipeId}" aria-label="${esc(e.title)} öffnen">
+      <div class="mh-img">${img}</div>
+      <div class="mh-body"><span class="mh-slot">${ic(SLOTS[e.slot][1], "")}${SLOTS[e.slot][0]}</span>
+        <span class="mh-title">${esc(e.title)}</span>
+        <span class="caption">${[entryInfo(e, true), t != null ? minutesText(t) : ""].filter(Boolean).join(" · ")}</span></div>
+    </button>
+    <div class="mh-acts">${r && r.steps.length ? `<button class="btn small prom" data-act="cook" data-id="${r.id}">${ic("play")}Kochen</button>` : ""}${miss.length ? `<button class="btn small" data-act="missingToList" data-id="${e.id}">${ic("cartplus")}${miss.length} fehlende Zutat${miss.length === 1 ? "" : "en"}</button>` : ""}</div>
+  </div>`;
+}
 function homeScreen() {
-  // Deine Aufgaben: was dir zugeteilt ist
-  const mine = todos().filter(t => !t.done && t.assignee && t.assignee === myName()).sort((a, b) => dueKey(a).localeCompare(dueKey(b)) || a.at - b.at);
-  const tasksSec = `<div class="stack"><div class="sechead"><h2 class="h2">Deine Aufgaben</h2><button class="link" data-act="homeTasks">Alle Aufgaben</button></div>
-    ${mine.length ? `<div class="list">${mine.map(todoRow).join("")}</div>` : `<div class="sub">${myName() === "Ich" ? "Trag unter „Haushalt“ deinen Namen ein – dann siehst du hier, was dir zugeteilt ist." : "Dir ist gerade nichts zugeteilt."}</div>`}</div>`;
+  const name = myName();
+  const mine = todos().filter(t => !t.done && t.assignee && t.assignee === name).sort((a, b) => dueKey(a).localeCompare(dueKey(b)) || a.at - b.at);
+  const openShop = S.shopping.filter(i => !i.removed && !i.checked).length;
+  const unread = unreadMsgs();
+  const tile = (act, icon, cls, n, label, extra = "") => `<button class="tile" data-act="${act}" ${extra}><span class="ti ${cls}">${ic(icon)}</span><b>${n}</b><span class="l">${label}</span></button>`;
+  const tiles = `<div class="tiles">
+    ${tile("homeTasks", "list", "g", mine.length, mine.length === 1 ? "Aufgabe für dich" : "Aufgaben für dich")}
+    ${tile("tab", "cart", "o", openShop, "auf der Einkaufsliste", 'data-tab="shopping"')}
+    ${tile("homeMsgs", "people", "p", unread, unread === 1 ? "neue Nachricht" : "neue Nachrichten")}</div>`;
 
-  // Essen: nur heute und morgen
-  const days = [0, 1].map(n => addDays(today0(), n));
   const slotOrder = Object.keys(SLOTS);
-  const planned = days.map(d => {
-    const es = S.plan.filter(e => e.date === iso(d)).sort((a, b) => slotOrder.indexOf(a.slot) - slotOrder.indexOf(b.slot));
-    return `<div class="stack s6"><div class="h3">${relDay(d)}</div>${es.length ? es.map(plannedRow).join("") : `<button class="link" style="text-align:left" data-act="pickRecipe" data-date="${iso(d)}" data-slot="">Noch nichts geplant – Essen eintragen</button>`}</div>`;
-  }).join("");
-  const plannedSec = `<div class="stack"><div class="sechead"><h2 class="h2">Essen</h2><button class="link" data-act="tab" data-tab="planner">Zum Planer</button></div>${planned}</div>`;
+  const dayEs = d => S.plan.filter(e => e.date === iso(d) && !e.skipped).sort((a, b) => slotOrder.indexOf(a.slot) - slotOrder.indexOf(b.slot));
+  const today = today0(), tomorrow = addDays(today, 1);
+  const tEs = dayEs(today), heroE = tEs.find(e => recipeById(e.recipeId));
+  const todaySec = `<div class="stack s10"><div class="sechead"><h2 class="h2">Heute</h2><button class="link" data-act="tab" data-tab="planner">Planer</button></div>
+    ${tEs.map(e => e === heroE ? mealHero(e) : plannedRow(e)).join("")}
+    ${!tEs.length ? `<button class="meal-empty" data-act="pickRecipe" data-date="${iso(today)}" data-slot="">${ic("calplus")}<span>Für heute ist noch nichts geplant</span><span class="link">Essen eintragen</span></button>` : ""}</div>`;
 
-  const missing = upcomingEntries(2).map(e => ({ e, m: missingFor(e) })).filter(x => x.m.length);
-  const missingSec = missing.length ? `<div class="stack"><h2 class="h2">Fehlende Zutaten</h2>
-    ${missing.map(({ e, m }) => `<div class="card tint-orange stack s6"><div class="h3" style="font-size:15px">${esc(e.title)} <span class="caption">· ${relDay(fromIso(e.date))}</span></div>
+  const tasksSec = `<div class="stack s10"><div class="sechead"><h2 class="h2">Deine Aufgaben</h2><button class="link" data-act="homeTasks">Alle</button></div>
+    ${mine.length ? `<div class="list">${mine.slice(0, 6).map(todoRow).join("")}</div>${mine.length > 6 ? `<button class="link" style="text-align:left" data-act="homeTasks">Noch ${mine.length - 6} weitere</button>` : ""}`
+      : `<div class="card row" style="gap:12px">${ic("check")}<span class="sub">${name === "Ich" ? "Trag unter „Haushalt“ deinen Namen ein – dann siehst du hier, was dir zugeteilt ist." : "Dir ist gerade nichts zugeteilt."}</span></div>`}</div>`;
+
+  const mEs = dayEs(tomorrow);
+  const tomorrowSec = `<div class="stack s10"><h2 class="h2">Morgen</h2>
+    ${mEs.length ? mEs.map(plannedRow).join("") : `<button class="link" style="text-align:left" data-act="pickRecipe" data-date="${iso(tomorrow)}" data-slot="">Noch nichts geplant – Essen eintragen</button>`}</div>`;
+
+  const missing = mEs.map(e => ({ e, m: missingFor(e) })).filter(x => x.m.length);
+  const missingSec = missing.length ? `<div class="stack s10"><h2 class="h2">Für morgen fehlt</h2>
+    ${missing.map(({ e, m }) => `<div class="card tint-orange stack s6"><div class="h3" style="font-size:15px">${esc(e.title)}</div>
       <div class="sub" style="font-size:15px">${esc(m.slice(0, 6).join(", ") + (m.length > 6 ? " …" : ""))}</div>
-      <div><button class="btn small" data-act="missingToList" data-id="${e.id}">${ic("cartplus")}Auf die Einkaufsliste</button></div></div>`).join("")}
-    <div class="caption">Berücksichtigt Einkaufsliste und Vorrat. Gleiche Zutaten werden am Namen erkannt.</div></div>` : "";
-  return { title: greeting(), body: tasksSec + plannedSec + missingSec };
+      <div><button class="btn small" data-act="missingToList" data-id="${e.id}">${ic("cartplus")}Auf die Einkaufsliste</button></div></div>`).join("")}</div>` : "";
+
+  const head = `<div class="home-date">${esc(F_LONG.format(today))}${S.household ? ` · ${esc(S.household)}` : ""}</div>`;
+  return { title: greeting() + (name && name !== "Ich" ? ", " + name : ""), pageCls: "home", body: head + tiles + todaySec + tasksSec + tomorrowSec + missingSec };
 }
 
 /* Vorschläge – stehen bei den Rezepten */
@@ -3031,6 +3083,7 @@ SHEETS.todoEdit = sh => {
 };
 
 const TODO_A = {
+  homeMsgs() { UI.tab = "todo"; UI.stacks.todo = []; UI.todoSeg = "msgs"; render(); scrollMsgs(); },
   homeTasks() { UI.tab = "todo"; UI.stacks.todo = []; UI.todoSeg = "tasks"; render(); },
   todoSeg(d) { UI.todoSeg = d.s; render(); if (d.s === "msgs") scrollMsgs(); },
   todoToggle(d) {
