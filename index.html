@@ -189,6 +189,10 @@ html.pwa-root, body.pwa { background: var(--bg); overscroll-behavior: none; }
 .hh-mini { display: flex; flex: none; }
 .hh-mini .avatar + .avatar { margin-left: -8px; }
 .app-ico { width: 44px; height: 44px; border-radius: 10px; flex: none; box-shadow: 0 0 0 1px var(--sep); }
+.role-tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 99px; background: var(--fill); color: var(--label-2); vertical-align: 1px; margin-left: 4px; }
+.hh-opt.wide { grid-column: span 2; flex-direction: row; align-items: center; gap: 12px; }
+.hh-opt.wide .ico { margin-bottom: 0; flex: none; }
+.cell.dim { opacity: .75; }
 /* Start */
 .page.home { gap: 22px; }
 .home-date { color: var(--label-2); font-size: 15px; font-weight: 500; margin-top: -14px; }
@@ -1862,7 +1866,9 @@ function render() {
   const wide = isWide();
   let content;
   const stack = UI.stacks[UI.tab];
-  if (UI.tab === "recipes" && wide) {
+  const gate = typeof needLogin === "function" && needLogin();
+  if (gate) content = column(gateScreen(), "gate");
+  else if (UI.tab === "recipes" && wide) {
     const top = stack[stack.length - 1];
     content = column(libraryScreen(), "recipes-root", "list-col") +
       (top ? column(routeScreen(top, stack.length > 1 ? routeTitle(stack[stack.length - 2]) : null), "recipes-" + stack.length + top.v)
@@ -1876,7 +1882,7 @@ function render() {
   const status = `<div class="status"><span class="tnum">${F_TIME.format(now)}</span><span class="icons">${STATUS_ICONS}</span></div>`;
   const sidebar = `<nav class="sidebar" aria-label="Bereiche"><h2>Rezeptbuch</h2>${TABS.map(([k, l, i]) => `<button class="side-item" data-act="tab" data-tab="${k}" ${UI.tab === k ? 'aria-current="page"' : ""}>${ic(i)}${l}${k === "todo" ? todoBadge() : ""}</button>`).join("")}<button class="side-item" data-act="openPrefs">${ic("gear")}Einstellungen</button></nav>`;
   const tabbar = `<nav class="tabbar" aria-label="Bereiche">${TABS.map(([k, l, i]) => `<button class="tab" data-act="tab" data-tab="${k}" ${UI.tab === k ? 'aria-current="page"' : ""}>${ic(i)}<span>${l}</span>${k === "todo" ? todoBadge() : ""}</button>`).join("")}</nav>`;
-  app.innerHTML = `<div class="shell">${status}<div class="main">${sidebar}<div class="content">${content}</div></div>${tabbar}</div>
+  app.innerHTML = `<div class="shell">${status}<div class="main">${gate ? "" : sidebar}<div class="content">${content}</div></div>${gate ? "" : tabbar}</div>
     ${UI.cook ? cookView() : ""}${UI.sheets.map(sheetView).join("")}${UI.dialog ? dialogView() : ""}
     ${UI.toast ? `<div class="toast-wrap"><div class="toast ${UI.toast.err ? "err" : ""}" role="status">${ic(UI.toast.err ? "warn" : "check")}<span>${esc(UI.toast.text)}</span></div></div>` : ""}
     ${UI.banner ? `<div class="banner-top"><div class="toast" role="alert">${ic("timer")}<div><b>Timer abgelaufen</b><div class="caption">${esc(UI.banner.label)}</div></div><button class="btn small prom" data-act="ackTimer">OK</button></div></div>` : ""}`;
@@ -2277,52 +2283,6 @@ function syncStatusCell() {
     error: ["var(--red)", "Abgleich gestört", st.err || ""],
   }[st.state] || ["var(--label-3)", "Nicht verbunden", ""];
   return `<div class="cell"><span class="ico" style="background:${map[0]}">${ic("sync")}</span><span class="grow stack s2"><span>${map[1]}</span>${map[2] ? `<span class="caption">${esc(map[2])}</span>` : ""}</span><button class="btn small" data-act="syncNow">Jetzt</button></div>`;
-}
-const AV_COLORS = ["#2d7a5e", "#0a62c9", "#7a3fb8", "#c2185b", "#b25a00", "#0e7c86", "#c4291c"];
-function avColor(s) { let h = 0; for (const c of String(s || "?")) h = (h * 31 + c.charCodeAt(0)) >>> 0; return AV_COLORS[h % AV_COLORS.length]; }
-const avatar = (name, cls = "") => `<span class="avatar ${cls}" style="--av:${avColor(name)}" aria-hidden="true">${esc((name || "?").trim().slice(0, 1).toUpperCase() || "?")}</span>`;
-function syncLine() {
-  const st = UI.sync;
-  const m = { ok: ["ok", st.at ? "Abgeglichen " + relTime(st.at) : "Abgeglichen"], busy: ["busy", "Wird abgeglichen …"], idle: ["busy", "Wird verbunden …"], offline: ["warn", "Offline"], error: ["err", "Abgleich gestört"] }[st.state] || ["off", "Nicht verbunden"];
-  return `<span class="sync-dot ${m[0]}"></span>${esc(m[1])}`;
-}
-function householdScreenApp() {
-  const meM = me();
-  const nameIn = `<input class="hh-name" id="hh-name" value="${esc(S.household)}" data-input="householdName" aria-label="Name des Haushalts" placeholder="Name des Haushalts">`;
-  const tools = group("", navCell("push", "Verlauf der Änderungen", "history", "", `data-v="log"`) + navCell("push", "Doppelte Rezepte finden", "copy", "", `data-v="dups"`));
-  const profile = group("Du", `<div class="cell">${avatar(meM.name)}<span class="grow stack s2"><label class="caption" for="profile-name">Dein Name</label><input id="profile-name" class="plain-in" value="${esc(meM.name)}" data-input="profileName" placeholder="Dein Name"></span>${ic("pencil", "chev")}</div>`,
-    "So heißt du bei den anderen – im Verlauf, bei Aufgaben und Nachrichten.");
-  if (!SYNC_ON || !S.sync) {
-    const hero = `<div class="hh-hero"><div class="hh-badge">${ic("house")}</div>${nameIn}
-      <div class="hh-sub">${SYNC_ON ? "Noch nicht mit anderen geteilt" : "Nur auf diesem Handy gespeichert"}</div></div>`;
-    const join = SYNC_ON ? `<div class="hh-join">
-        <button class="hh-opt" data-act="syncCreate"><span class="ico">${ic("people")}</span><b>Haushalt erstellen</b><span class="caption">und die anderen per Link einladen</span></button>
-        <button class="hh-opt" data-act="syncJoinOpen"><span class="ico">${ic("personplus")}</span><b>Beitreten</b><span class="caption">mit einem Einladungscode</span></button></div>
-      <div class="group-f" style="margin-top:-6px">Danach sehen alle dieselben Rezepte, Pläne, Listen und Aufgaben – Änderungen erscheinen sofort auf allen Handys. Ein Konto braucht es nicht.</div>
-      ${UI.sync.state === "error" || UI.sync.state === "offline" ? group("", syncStatusCell()) : ""}` : "";
-    return { title: "Haushalt", body: hero + join + profile + tools, pageCls: "grouped narrow" };
-  }
-  const n = S.members.length;
-  const hero = `<div class="hh-hero"><div class="hh-stack">${S.members.slice(0, 5).map(m => avatar(m.name, "lg")).join("")}</div>${nameIn}
-    <div class="hh-sub">${n} Mitglied${n === 1 ? "" : "er"} · ${syncLine()}</div></div>`;
-  const members = S.members.map(m => {
-    const mine = m.id === meM.id;
-    const bell = mine ? pushState() === "on" : !!m.push;
-    return `<div class="cell">${avatar(m.name)}<span class="grow stack s2"><span>${esc(m.name || "Ohne Namen")}${mine ? ` <span class="me-tag">Du</span>` : ""}</span>
-      <span class="caption">${m.role === "owner" ? "Hat den Haushalt erstellt" : "Mitglied"}</span></span>
-      <span class="hh-push ${bell ? "on" : ""}" title="${bell ? "Bekommt Mitteilungen" : "Mitteilungen aus"}">${ic("bell")}${bell ? "An" : "Aus"}</span></div>`;
-  }).join("");
-  const invite = `<div class="invite-card">
-      <div class="row" style="gap:12px"><span class="ico-lg">${ic("personplus")}</span><span class="grow stack s2"><b>Jemanden einladen</b><span class="caption">Wer den Code hat, kann beitreten – teile ihn nur mit deinem Haushalt.</span></span></div>
-      <button class="invite-code tnum" data-act="copyInvite" aria-label="Einladungscode kopieren">${esc(prettyCode(S.sync.code))}${ic("copy")}</button>
-      <div class="row" style="gap:8px"><button class="btn small prom grow" data-act="syncInvite">${ic("share")}Einladung senden</button><button class="btn small" data-act="copyInvite">${ic("copy")}Kopieren</button></div></div>`;
-  const body = hero
-    + group("Mitglieder", members, "„An“ heißt: bekommt Mitteilungen bei neuen Nachrichten und Aufgaben.")
-    + invite + profile
-    + group("Abgleich", syncStatusCell(), "Alles im Haushalt ist für alle Mitglieder sichtbar und bearbeitbar. Die Daten werden verschlüsselt übertragen und liegen bei Supabase (Server in der EU, Irland) und auf jedem Handy. Ohne Internet arbeitest du normal weiter.")
-    + tools
-    + group("", `<button class="cell destructive" data-act="syncLeaveAsk">Haushalt verlassen</button>`, "Deine Daten bleiben auf diesem Handy. Die anderen behalten alles.");
-  return { title: "Haushalt", body, pageCls: "grouped narrow" };
 }
 function settingsScreenApp() {
   const st = S.settings;
@@ -2874,7 +2834,8 @@ async function syncRun() {
       // noch Mitglied? (z. B. nach verlorener Anmeldung) – sonst mit dem gespeicherten Code still wieder beitreten
       const { data: hh, error: he } = await sb.from("households").select("id").eq("id", S.sync.hid);
       if (he) throw he;
-      if (!hh || !hh.length) {
+      if ((!hh || !hh.length) && S.account) { if (await acctLost()) return; }
+      else if (!hh || !hh.length) {
         const { error: je } = await sb.rpc("join_household", { code: S.sync.code || "" });
         if (je) {
           if (/ungültig/i.test(je.message || "")) {
@@ -2894,6 +2855,7 @@ async function syncRun() {
     await pushAll();
     saveLocal();
     ensureLive();
+    await refreshAccounts().catch(() => {});
     UI.sync.state = "ok"; UI.sync.at = Date.now(); UI.sync.err = "";
     if (changed || onHouseholdPage()) render();
   } catch (e) {
@@ -2962,16 +2924,17 @@ async function syncLeave() {
   const sy = S.sync; if (!sy) return;
   try {
     const user = await sbUser();
-    // eigenen Eintrag aus der Mitgliederliste der anderen entfernen
-    await sb.from("items").upsert({ household_id: sy.hid, kind: "member", id: user.id, data: null, deleted: true }, { onConflict: "household_id,kind,id" });
+    // eigenen Eintrag aus der Mitgliederliste der anderen entfernen (mit Konto bleibt die Person im Haushalt)
+    if (!S.account) await sb.from("items").upsert({ household_id: sy.hid, kind: "member", id: user.id, data: null, deleted: true }, { onConflict: "household_id,kind,id" });
     const { error } = await sb.from("members").delete().eq("household_id", sy.hid).eq("user_id", user.id);
     if (error) throw error;
   } catch (e) { toast("Austreten hat nicht geklappt: " + syncErrText(e), true); return; }
   stopLive();
-  S.sync = null;
+  const hadAcct = !!S.account;
+  S.sync = null; S.account = null; UI.accounts = null; UI.gateMode = null;
   S.members = S.members.filter(m => m.id === S.device).map(m => ({ ...m, role: "owner" }));
   saveLocal(); setSync("idle"); render();
-  toast("Du hast den Haushalt verlassen. Deine Daten bleiben auf diesem Handy.");
+  toast(hadAcct ? "Auf diesem Handy abgemeldet. Mit Einstellungen → Haushalt → Anmelden kommst du wieder hinein." : "Du hast den Haushalt verlassen. Deine Daten bleiben auf diesem Handy.");
 }
 const inviteLink = () => location.origin + location.pathname + "?join=" + encodeURIComponent(S.sync.code);
 const prettyCode = c => (c || "").replace(/(.{5})(?=.)/g, "$1-");
@@ -3316,6 +3279,271 @@ if (PWA && "serviceWorker" in navigator) {
   if (o) setTimeout(() => { openFromPush(o); history.replaceState(null, "", location.pathname); }, 300);
   // Anmeldung beim Start auffrischen (z. B. neuer Name)
   setTimeout(() => { if (pushState() === "on" && S.sync) pushSubscribe().catch(() => {}); }, 6000);
+}
+/* ================= Konten: Anmelden, Rollen, Mitglieder verwalten (nur Web-App mit Abgleich) =================
+   Ein Konto ist eine Person (Benutzername + Passwort). Jedes Handy wird mit dem Konto verknüpft –
+   so ist man auf jedem Handy dieselbe Person. Rollen: owner (hat den Haushalt erstellt), admin, member. */
+UI.accounts = null; UI.gateMode = null; UI.loginUser = ""; UI.acctBusy = false;
+let acctAt = 0, acctNameTimer = null;
+const ROLE_TXT = { owner: "Hat den Haushalt erstellt", admin: "Admin", member: "Mitglied" };
+const needLogin = () => !!(SYNC_ON && S.sync && S.sync.hid && !S.account);
+const myRole = () => (S.account && S.account.role) || "member";
+const canManage = () => myRole() === "owner" || myRole() === "admin";
+const slugName = n => String(n || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss").replace(/[^a-z0-9._-]+/g, "").slice(0, 24);
+
+async function rpcJ(fn, args) {
+  await sbUser();
+  const { data, error } = await withTimeout(sb.rpc(fn, args), 20000);
+  if (error) throw error;
+  if (data && data.error) throw new Error(data.error);
+  return data;
+}
+
+/* Dieses Handy mit dem Konto verknüpfen: ab jetzt ist das Handy diese Person */
+function linkAccount(acc, nameHint) {
+  const old = S.device, prev = me();
+  const name = acc.name || nameHint || (prev && prev.name && prev.name !== "Ich" ? prev.name : "") || acc.username;
+  S.account = { id: acc.id, username: acc.username, role: acc.role };
+  S.device = acc.id;
+  S.members = S.members.filter(m => m.id !== old && !/^m\d$/.test(m.id));
+  let m = S.members.find(x => x.id === acc.id);
+  if (!m) { m = { id: acc.id, name, role: acc.role }; S.members.push(m); }
+  else { m.role = acc.role; if (!m.name || m.name === "Ich") m.name = name; }
+  if (pushState() === "on") m.push = true;
+  msgs().forEach(x => { if (x.authorId === old) x.authorId = acc.id; });
+  memberOk = null; acctAt = 0; UI.gateMode = null; UI.loginUser = "";
+  save();
+  if (pushState() === "on") pushSubscribe().catch(() => {});
+}
+
+/* Mitgliederliste vom Server (Rollen, Benutzernamen), höchstens einmal pro Minute */
+async function refreshAccounts(force) {
+  if (!SYNC_ON || !S.sync || !S.sync.hid || !sb) return;
+  if (!force && Date.now() - acctAt < 60000) return;
+  acctAt = Date.now();
+  const sy = S.sync;
+  const { data, error } = await sb.rpc("household_accounts", { h: sy.hid });
+  if (S.sync !== sy) return;
+  if (error) { if (/Kein Mitglied/i.test(error.message || "")) { memberOk = null; syncSoon(500); } return; }
+  UI.accounts = data;
+  let dirty = false;
+  if (data.code && data.code !== sy.code) { sy.code = data.code; dirty = true; }
+  const mine = data.me && (data.accounts || []).find(a => a.id === data.me);
+  if (!S.account && mine) { linkAccount(mine); render(); return; } // Handy ist schon verknüpft
+  if (S.account && !data.me) { UI.loginUser = S.account.username; UI.gateMode = "login"; S.account = null; dirty = true; }
+  else if (S.account && mine && mine.role !== S.account.role) {
+    S.account.role = mine.role; const m = me(); if (m) m.role = mine.role;
+    save(); toast(mine.role === "admin" ? "Du bist jetzt Admin im Haushalt." : mine.role === "member" ? "Du bist jetzt wieder Mitglied (kein Admin)." : "Deine Rolle hat sich geändert.");
+  }
+  if (dirty) saveLocal();
+  if (onHouseholdPage() || needLogin()) render();
+}
+
+/* Kein Mitglied mehr: entfernt oder nur die Anmeldung auf dem Handy verloren? */
+async function acctLost() {
+  const { data: exists, error } = await sb.rpc("account_exists", { acc: S.account.id });
+  if (error) throw error;
+  if (!exists) { kickedOut(); return true; }
+  UI.loginUser = S.account.username; UI.gateMode = "login"; S.account = null;
+  saveLocal(); setSync("idle"); render();
+  return true;
+}
+function kickedOut() {
+  stopLive();
+  S.sync = null; S.account = null; UI.accounts = null;
+  S.members = S.members.filter(m => m.id === S.device).map(m => ({ ...m, role: "owner" }));
+  saveLocal(); setSync("idle");
+  alertBox("Du wurdest aus dem Haushalt entfernt", "Rezepte, Pläne und Listen bleiben auf diesem Handy, werden aber nicht mehr mit den anderen abgeglichen.", [{ label: "OK", style: "bold" }]);
+}
+
+/* ---------- Anmelden / Konto anlegen ---------- */
+function acctForm(mode, ctx) {
+  const nm = myName() === "Ich" ? "" : myName();
+  if (mode === "login") return `<form data-submit="acctLogin" data-ctx="${ctx}" class="stack s10" autocomplete="on">
+    ${group("", `<div class="cell"><label class="lbl" for="a-user">Benutzername</label><input id="a-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(UI.loginUser || "")}" placeholder="z. B. flo"></div>
+      <div class="cell"><label class="lbl" for="a-pw">Passwort</label><input id="a-pw" name="password" type="password" autocomplete="current-password" placeholder="Passwort"></div>`)}
+    <button class="btn prom large block" type="submit" ${UI.acctBusy ? "disabled" : ""}>${UI.acctBusy ? "Wird angemeldet …" : "Anmelden"}</button></form>`;
+  return `<form data-submit="acctRegister" class="stack s10" autocomplete="on">
+    ${group("", `<div class="cell"><label class="lbl" for="a-name">Dein Name</label><input id="a-name" name="name" autocomplete="given-name" value="${esc(nm)}" placeholder="z. B. Flo"></div>
+      <div class="cell"><label class="lbl" for="a-user">Benutzername</label><input id="a-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(slugName(nm))}" placeholder="z. B. flo"></div>
+      <div class="cell"><label class="lbl" for="a-pw">Passwort</label><input id="a-pw" name="password" type="password" autocomplete="new-password" placeholder="mind. 6 Zeichen"></div>`,
+      "Den Benutzernamen und das Passwort brauchst du, wenn du dich auf einem anderen Handy anmeldest oder die App neu hinzufügst. Das iPhone kann sie im Schlüsselbund speichern.")}
+    <button class="btn prom large block" type="submit" ${UI.acctBusy ? "disabled" : ""}>${UI.acctBusy ? "Wird angelegt …" : "Konto anlegen"}</button></form>`;
+}
+function gateScreen() {
+  const mode = UI.gateMode || "register";
+  const body = `<div class="hh-hero"><div class="hh-badge">${ic("lock")}</div><div class="hh-name" style="pointer-events:none">${esc(S.household || "Haushalt")}</div>
+      <div class="hh-sub" style="max-width:420px">${mode === "login" && UI.loginUser ? "Bitte melde dich wieder an." : "Damit du auf jedem Handy dieselbe Person bist, braucht jede:r im Haushalt ein eigenes Konto."}</div></div>
+    <div class="cell" style="background:none;padding:0"><div class="picker grow"><button data-act="gateMode" data-m="register" aria-pressed="${mode === "register"}">Neues Konto</button><button data-act="gateMode" data-m="login" aria-pressed="${mode === "login"}">Ich habe ein Konto</button></div></div>
+    ${acctForm(mode, "gate")}
+    <button class="link" style="align-self:center;margin-top:8px" data-act="syncLeaveAsk">Diesen Haushalt auf diesem Handy verlassen</button>`;
+  return { title: "Anmelden", body, pageCls: "grouped narrow" };
+}
+SHEETS.acctLogin = () => sheetFrame({ title: "Anmelden", left: cancelBtn(), cls: "short", body: `
+  <div class="footnote" style="margin-top:8px">Mit deinem Konto kommst du wieder in deinen Haushalt – z. B. auf einem neuen Handy oder nachdem du die App neu hinzugefügt hast.</div>${acctForm("login", "sheet")}` });
+SHEETS.acctPw = sh => sheetFrame({ title: sh.self ? "Passwort ändern" : "Neues Passwort", left: cancelBtn(), cls: "short", body: `
+  <form data-submit="acctPwSave" class="stack s10">${group("", `${sh.self ? `<input type="text" name="username" autocomplete="username" value="${esc(sh.username)}" hidden>` : ""}<div class="cell"><label class="lbl" for="a-npw">Neues Passwort</label><input id="a-npw" type="password" autocomplete="new-password" placeholder="mind. 6 Zeichen"></div>`,
+    sh.self ? "" : `Für ${esc(sh.name)}. Sag ihr oder ihm das neue Passwort – damit kann sie oder er sich wieder anmelden.`)}
+  <button class="btn prom large block" type="submit">Speichern</button></form>` });
+
+async function acctSubmit(fn) {
+  if (UI.acctBusy) return;
+  UI.acctBusy = true; render();
+  try { await fn(); }
+  catch (e) { toast(syncErrText(e), true); }
+  UI.acctBusy = false; render();
+}
+const ACCT_SUB = {
+  acctRegister(f) {
+    const name = f.querySelector("#a-name").value.trim(), user = slugName(f.querySelector("#a-user").value), pw = f.querySelector("#a-pw").value;
+    if (!name) { toast("Bitte deinen Namen eingeben.", true); return; }
+    if (user.length < 3) { toast("Der Benutzername braucht mindestens 3 Zeichen (Buchstaben, Ziffern).", true); return; }
+    if (pw.length < 6) { toast("Das Passwort braucht mindestens 6 Zeichen.", true); return; }
+    acctSubmit(async () => {
+      const acc = await rpcJ("account_register", { h: S.sync.hid, uname: user, pw, dname: name });
+      const m = me(); if (m) m.name = name;
+      linkAccount(acc, name);
+      toast(acc.role === "owner" ? "Konto angelegt – du verwaltest den Haushalt." : "Konto angelegt. Damit meldest du dich auch auf anderen Handys an.");
+      syncSoon(0);
+    });
+  },
+  acctLogin(f) {
+    const user = f.querySelector("#a-user").value.trim(), pw = f.querySelector("#a-pw").value, gate = f.dataset.ctx === "gate";
+    if (!user || !pw) { toast("Bitte Benutzername und Passwort eingeben.", true); return; }
+    acctSubmit(async () => {
+      if (!gate && S.sync) throw new Error("Bitte zuerst den bisherigen Haushalt verlassen.");
+      const acc = await rpcJ("account_login", { uname: user, pw, h: gate ? S.sync.hid : null });
+      if (!gate) {
+        S.sync = { hid: acc.household_id, code: acc.code, last: null, h: {} };
+        S.sync.h["meta\u0001household"] = hashOf({ id: "household", name: S.household });
+        const { data: rec } = await sb.from("items").select("id,data").eq("household_id", acc.household_id).eq("kind", "recipe").eq("deleted", false);
+        const titles = new Set((rec || []).map(r => r.data && r.data.title));
+        S.recipes = S.recipes.filter(r => !(r.sample && titles.has(r.title)));
+        UI.sheets = UI.sheets.filter(s => s.v !== "acctLogin");
+      }
+      linkAccount(acc);
+      saveLocal(); await syncRun();
+      toast(`Angemeldet als ${acc.name || acc.username}.`);
+    });
+  },
+  acctPwSave(f) {
+    const sh = topSheet(), pw = f.querySelector("#a-npw").value;
+    if (pw.length < 6) { toast("Das Passwort braucht mindestens 6 Zeichen.", true); return; }
+    acctSubmit(async () => { await rpcJ("account_set_password", { acc: sh.id, pw }); closeSheet(); toast("Neues Passwort gespeichert."); });
+  },
+};
+const ACCT_A = {
+  gateMode(d) { UI.gateMode = d.m; render(); },
+  acctLoginOpen() { UI.sheets.push({ v: "acctLogin" }); render(); },
+  acctMyPw() { UI.sheets.push({ v: "acctPw", id: S.account.id, self: true, username: S.account.username }); render(); },
+  acctMenu(d) {
+    const a = ((UI.accounts && UI.accounts.accounts) || []).find(x => x.id === d.id); if (!a) return;
+    const name = memberName(a), owner = myRole() === "owner", items = [];
+    if (owner && a.role !== "owner") items.push(a.role === "admin"
+      ? { label: "Admin-Rechte entziehen", run: () => acctDo("account_set_role", { acc: a.id, r: "member" }, `${name} ist jetzt wieder Mitglied.`) }
+      : { label: "Zum Admin machen", run: () => acctDo("account_set_role", { acc: a.id, r: "admin" }, `${name} ist jetzt Admin.`) });
+    if ((owner && a.role !== "owner") || a.role === "member") items.push({ label: "Neues Passwort festlegen", run: () => { UI.sheets.push({ v: "acctPw", id: a.id, name }); render(); } });
+    if ((owner && a.role !== "owner") || a.role === "member") items.push({ label: "Aus dem Haushalt entfernen", red: true, run: () => alertBox(`${name} entfernen?`, `${name} verliert auf allen Handys den Zugang zum Haushalt. Die gemeinsamen Rezepte und Listen bleiben für alle anderen erhalten. Tipp: Erstelle danach einen neuen Einladungscode.`,
+      [{ label: "Abbrechen" }, { label: "Entfernen", style: "red", run: () => acctDo("account_remove", { acc: a.id }, `${name} wurde entfernt.`, () => { S.members = S.members.filter(m => m.id !== a.id); saveLocal(); }) }]) });
+    if (!items.length) return;
+    actions(`${name} (@${a.username})`, items);
+  },
+  acctDropLegacy(d) {
+    const m = S.members.find(x => x.id === d.id); if (!m) return;
+    alertBox(`„${m.name || "Ohne Namen"}“ entfernen?`, "Der Eintrag stammt von einem Handy ohne Konto und verschwindet aus der Liste.", [{ label: "Abbrechen" }, { label: "Entfernen", style: "red", run: () => { S.members = S.members.filter(x => x.id !== d.id); save(); render(); } }]);
+  },
+  acctKickUnlinked() {
+    const n = (UI.accounts && UI.accounts.unlinked) || 0;
+    alertBox("Handys ohne Konto abmelden?", `${n} Handy${n === 1 ? "" : "s"} ohne Konto verlier${n === 1 ? "t" : "en"} den Zugang. Wer dort noch keins angelegt hat, muss danach mit dem Einladungscode neu beitreten.`,
+      [{ label: "Abbrechen" }, { label: "Abmelden", style: "red", run: () => acctDo("household_remove_unlinked", { h: S.sync.hid }, "Handys ohne Konto wurden abgemeldet.", () => {
+        const ids = new Set(((UI.accounts && UI.accounts.accounts) || []).map(a => a.id));
+        S.members = S.members.filter(m => ids.has(m.id) || m.id === S.device); save();
+      }) }]);
+  },
+  acctNewCode() {
+    alertBox("Neuen Einladungscode erstellen?", "Der bisherige Code und Einladungslink funktionieren dann nicht mehr. Wer schon Mitglied ist, bleibt es.",
+      [{ label: "Abbrechen" }, { label: "Neuer Code", style: "bold", run: () => acctDo("household_new_code", { h: S.sync.hid }, "Neuer Einladungscode erstellt.", r => { S.sync.code = r.code; saveLocal(); }) }]);
+  },
+};
+async function acctDo(fn, args, okMsg, after) {
+  try { const r = await rpcJ(fn, args); if (after) after(r); toast(okMsg); }
+  catch (e) { toast(syncErrText(e), true); }
+  await refreshAccounts(true).catch(() => {}); render();
+}
+function acctNameSoon(v) {
+  if (!S.account || !S.sync) return;
+  clearTimeout(acctNameTimer);
+  acctNameTimer = setTimeout(() => { rpcJ("account_set_name", { h: S.sync.hid, dname: v }).catch(() => {}); }, 1500);
+}
+const memberName = a => { const m = S.members.find(x => x.id === a.id); return (m && m.name && m.name !== "Ich" ? m.name : "") || a.name || a.username; };
+
+/* ---------- Haushalt-Seite ---------- */
+const AV_COLORS = ["#2d7a5e", "#0a62c9", "#7a3fb8", "#c2185b", "#b25a00", "#0e7c86", "#c4291c"];
+function avColor(s) { let h = 0; for (const c of String(s || "?")) h = (h * 31 + c.charCodeAt(0)) >>> 0; return AV_COLORS[h % AV_COLORS.length]; }
+const avatar = (name, cls = "") => `<span class="avatar ${cls}" style="--av:${avColor(name)}" aria-hidden="true">${esc((name || "?").trim().slice(0, 1).toUpperCase() || "?")}</span>`;
+function syncLine() {
+  const st = UI.sync;
+  const m = { ok: ["ok", st.at ? "Abgeglichen " + relTime(st.at) : "Abgeglichen"], busy: ["busy", "Wird abgeglichen …"], idle: ["busy", "Wird verbunden …"], offline: ["warn", "Offline"], error: ["err", "Abgleich gestört"] }[st.state] || ["off", "Nicht verbunden"];
+  return `<span class="sync-dot ${m[0]}"></span>${esc(m[1])}`;
+}
+function householdScreenApp() {
+  const meM = me();
+  const nameIn = `<input class="hh-name" id="hh-name" value="${esc(S.household)}" data-input="householdName" aria-label="Name des Haushalts" placeholder="Name des Haushalts">`;
+  const tools = group("", navCell("push", "Verlauf der Änderungen", "history", "", `data-v="log"`) + navCell("push", "Doppelte Rezepte finden", "copy", "", `data-v="dups"`));
+  const nameCell = `<div class="cell">${avatar(meM.name)}<span class="grow stack s2"><label class="caption" for="profile-name">Dein Name</label><input id="profile-name" class="plain-in" value="${esc(meM.name)}" data-input="profileName" placeholder="Dein Name"></span>${ic("pencil", "chev")}</div>`;
+  if (!SYNC_ON || !S.sync) {
+    const hero = `<div class="hh-hero"><div class="hh-badge">${ic("house")}</div>${nameIn}
+      <div class="hh-sub">${SYNC_ON ? "Noch nicht mit anderen geteilt" : "Nur auf diesem Handy gespeichert"}</div></div>`;
+    const join = SYNC_ON ? `<div class="hh-join">
+        <button class="hh-opt" data-act="syncCreate"><span class="ico">${ic("people")}</span><b>Haushalt erstellen</b><span class="caption">und die anderen per Link einladen</span></button>
+        <button class="hh-opt" data-act="syncJoinOpen"><span class="ico">${ic("personplus")}</span><b>Beitreten</b><span class="caption">mit einem Einladungscode</span></button>
+        <button class="hh-opt wide" data-act="acctLoginOpen"><span class="ico">${ic("lock")}</span><span class="stack s2"><b>Anmelden</b><span class="caption">Du hast schon ein Konto? Dann kommst du damit direkt in deinen Haushalt.</span></span></button></div>
+      <div class="group-f" style="margin-top:-6px">Danach sehen alle dieselben Rezepte, Pläne, Listen und Aufgaben – Änderungen erscheinen sofort auf allen Handys.</div>
+      ${UI.sync.state === "error" || UI.sync.state === "offline" ? group("", syncStatusCell()) : ""}` : "";
+    return { title: "Haushalt", body: hero + join + group("Du", nameCell) + tools, pageCls: "grouped narrow" };
+  }
+  if (!UI.accounts) refreshAccounts(true).catch(() => {});
+  const accs = (UI.accounts && UI.accounts.accounts) || null, accIds = new Set((accs || []).map(a => a.id));
+  const n = accs ? accs.length : S.members.length;
+  const hero = `<div class="hh-hero"><div class="hh-stack">${(accs ? accs.map(memberName) : S.members.map(m => m.name)).slice(0, 5).map(x => avatar(x, "lg")).join("")}</div>${nameIn}
+    <div class="hh-sub">${n} Mitglied${n === 1 ? "" : "er"} · ${syncLine()}</div></div>`;
+  const pushOf = id => id === S.device ? pushState() === "on" : !!(S.members.find(m => m.id === id) || {}).push;
+  const bell = on => `<span class="hh-push ${on ? "on" : ""}" title="${on ? "Bekommt Mitteilungen" : "Mitteilungen aus"}">${ic("bell")}${on ? "An" : "Aus"}</span>`;
+  const owner = myRole() === "owner";
+  let members;
+  if (accs) {
+    members = accs.map(a => {
+      const mine = a.id === S.device, nm = memberName(a);
+      const may = !mine && ((owner && a.role !== "owner") || (canManage() && a.role === "member"));
+      return `<div class="cell">${avatar(nm)}<span class="grow stack s2"><span>${esc(nm)}${mine ? ` <span class="me-tag">Du</span>` : ""}${a.role === "admin" ? ` <span class="role-tag">Admin</span>` : ""}</span>
+        <span class="caption">${a.role === "owner" ? "Hat den Haushalt erstellt" : a.role === "admin" ? "Darf Mitglieder verwalten" : "Mitglied"} · @${esc(a.username)}${a.devices > 1 ? ` · ${a.devices} Handys` : ""}</span></span>
+        ${bell(pushOf(a.id))}${may ? `<button class="iconbtn" data-act="acctMenu" data-id="${a.id}" aria-label="${esc(nm)} verwalten">${ic("more")}</button>` : ""}</div>`;
+    }).join("");
+    const legacy = S.members.filter(m => !accIds.has(m.id) && m.id !== S.device);
+    if (legacy.length) members += legacy.map(m => `<div class="cell dim">${avatar(m.name)}<span class="grow stack s2"><span>${esc(m.name || "Ohne Namen")}</span><span class="caption">Noch ohne Konto</span></span>
+      ${canManage() ? `<button class="btn small" data-act="acctDropLegacy" data-id="${esc(m.id)}">Entfernen</button>` : ""}</div>`).join("");
+    if (canManage() && UI.accounts.unlinked) members += `<button class="cell btncell" data-act="acctKickUnlinked">${UI.accounts.unlinked} Handy${UI.accounts.unlinked === 1 ? "" : "s"} ohne Konto abmelden</button>`;
+  } else {
+    members = S.members.map(m => `<div class="cell">${avatar(m.name)}<span class="grow stack s2"><span>${esc(m.name || "Ohne Namen")}${m.id === S.device ? ` <span class="me-tag">Du</span>` : ""}</span><span class="caption">${esc(ROLE_TXT[m.role] || "Mitglied")}</span></span>${bell(pushOf(m.id))}</div>`).join("");
+  }
+  const memFoot = owner ? "Tippe auf ⋯, um jemanden zum Admin zu machen, ein neues Passwort festzulegen oder jemanden zu entfernen. Admins dürfen Mitglieder entfernen und einladen."
+    : canManage() ? "Als Admin kannst du Mitglieder entfernen und ihnen ein neues Passwort geben." : "„An“ heißt: bekommt Mitteilungen bei neuen Nachrichten und Aufgaben.";
+  const invite = `<div class="invite-card">
+      <div class="row" style="gap:12px"><span class="ico-lg">${ic("personplus")}</span><span class="grow stack s2"><b>Jemanden einladen</b><span class="caption">Wer den Code hat, kann beitreten und legt dann ein eigenes Konto an.</span></span></div>
+      <button class="invite-code tnum" data-act="copyInvite" aria-label="Einladungscode kopieren">${esc(prettyCode(S.sync.code))}${ic("copy")}</button>
+      <div class="row" style="gap:8px"><button class="btn small prom grow" data-act="syncInvite">${ic("share")}Einladung senden</button><button class="btn small" data-act="copyInvite">${ic("copy")}Kopieren</button></div>
+      ${canManage() ? `<button class="link" style="align-self:flex-start;font-size:15px" data-act="acctNewCode">Neuen Code erstellen</button>` : ""}</div>`;
+  const acctCells = S.account ? `<div class="cell"><span class="grow">Benutzername</span><span class="val">@${esc(S.account.username)}</span></div>
+      <div class="cell"><span class="grow">Rolle</span><span class="val">${esc({ owner: "Ersteller:in", admin: "Admin", member: "Mitglied" }[myRole()])}</span></div>
+      <button class="cell btncell" data-act="acctMyPw">Passwort ändern</button>` : "";
+  const body = hero
+    + group("Mitglieder", members, memFoot)
+    + invite
+    + group("Du", nameCell + acctCells, "Mit Benutzername und Passwort meldest du dich auf anderen Handys an – du bist dort dieselbe Person.")
+    + group("Abgleich", syncStatusCell(), "Alles im Haushalt ist für alle Mitglieder sichtbar und bearbeitbar. Die Daten werden verschlüsselt übertragen und liegen bei Supabase (Server in der EU, Irland) und auf jedem Handy. Ohne Internet arbeitest du normal weiter.")
+    + tools
+    + group("", `<button class="cell destructive" data-act="syncLeaveAsk">${S.account ? "Auf diesem Handy abmelden" : "Haushalt verlassen"}</button>`, S.account ? "Dein Konto bleibt bestehen – du kannst dich jederzeit wieder anmelden. Die Daten bleiben auf diesem Handy." : "Deine Daten bleiben auf diesem Handy. Die anderen behalten alles.");
+  return { title: "Haushalt", body, pageCls: "grouped narrow" };
 }
 /* ================= Einstellungen: Darstellung, Haushalt, Mitteilungen ================= */
 const ACCENTS = {
@@ -3740,7 +3968,7 @@ const A = {
   syncJoinOpen() { UI.sheets.push({ v: "join", code: "" }); render(); },
   syncJoinGo() { const c = (topSheet().code || "").replace(/[^0-9A-Za-z]/g, ""); if (c.length < 6) { toast("Bitte den ganzen Code eingeben.", true); return; } syncJoin(c); },
   syncInvite() { shareOut({ title: "Einladung zu unserem Rezeptbuch", text: `Komm in unseren Rezeptbuch-Haushalt „${S.household}“: ${inviteLink()}\n\nOder in der App unter Einstellungen → Haushalt → „Beitreten“: ${prettyCode(S.sync.code)}` }); },
-  syncLeaveAsk() { alertBox("Haushalt verlassen?", "Du siehst danach keine Änderungen der anderen mehr. Deine Daten bleiben auf diesem Handy.", [{ label: "Abbrechen" }, { label: "Verlassen", style: "red", run: () => syncLeave() }]); },
+  syncLeaveAsk() { S.account ? alertBox("Auf diesem Handy abmelden?", "Dein Konto bleibt bestehen. Auf diesem Handy siehst du danach keine Änderungen der anderen mehr, bis du dich wieder anmeldest.", [{ label: "Abbrechen" }, { label: "Abmelden", style: "red", run: () => syncLeave() }]) : alertBox("Haushalt verlassen?", "Du siehst danach keine Änderungen der anderen mehr. Deine Daten bleiben auf diesem Handy.", [{ label: "Abbrechen" }, { label: "Verlassen", style: "red", run: () => syncLeave() }]); },
   copyInvite(d, el) { if (S.sync) copyText(prettyCode(S.sync.code), el); },
   syncNow() { if (S.sync) syncSoon(0); else toast("Noch kein gemeinsamer Haushalt."); },
   shareNative(d) {
@@ -3956,7 +4184,7 @@ const IN = {
   search(v) { UI.search = v; render(); },
   notes(v, el) { const r = recipeById(el.dataset.id); r.notes = v; touch(r); save(); },
   householdName(v) { S.household = v; save(); },
-  profileName(v) { if (v.trim()) { me().name = v.trim(); save(); syncStagebar(); } },
+  profileName(v) { if (v.trim()) { me().name = v.trim(); save(); syncStagebar(); acctNameSoon(v.trim()); } },
 };
 const SUB = {
   pickText(form) {
@@ -3983,7 +4211,7 @@ const SUB = {
   fExclude(form) { const v = form.querySelector("input").value.trim(); if (v) { topSheet().draft.exclude.push(v); render(); } },
 };
 
-Object.assign(A, TODO_A, PUSH_A, PREFS_A); Object.assign(SUB, TODO_SUB); Object.assign(CH, TODO_CH);
+Object.assign(A, TODO_A, PUSH_A, PREFS_A, ACCT_A); Object.assign(SUB, TODO_SUB, ACCT_SUB); Object.assign(CH, TODO_CH);
 
 /* ================= Ereignisse ================= */
 function bindEvents() {
