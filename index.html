@@ -1806,7 +1806,7 @@ function render() {
     const top = stack[stack.length - 1];
     content = column(libraryScreen(), "recipes-root", "list-col") +
       (top ? column(routeScreen(top, stack.length > 1 ? routeTitle(stack[stack.length - 2]) : null), "recipes-" + stack.length + top.v)
-        : column({ inline: true, title: "", body: empty("book", "Kein Rezept ausgewählt", "Wähle links ein Rezept aus.") }, "recipes-none"));
+        : column({ inline: true, title: "", body: (suggestionsSection(false) || "") + empty("book", "Kein Rezept ausgewählt", "Wähle links ein Rezept aus.") }, "recipes-none"));
   } else {
     const top = stack[stack.length - 1];
     const scr = top ? routeScreen(top, stack.length > 1 ? routeTitle(stack[stack.length - 2]) : rootTitle(UI.tab)) : rootScreen(UI.tab);
@@ -1855,38 +1855,46 @@ function carousel(title, recs) {
   return `<div class="stack s6"><div class="h3">${esc(title)}</div><div class="carousel">${recs.map(r => `<button class="rc" data-act="openRecipe" data-id="${r.id}">${thumb(r, 148)}<span class="t">${esc(r.title)}</span>${r.sample ? sampleBadge() : ""}</button>`).join("")}</div></div>`;
 }
 function homeScreen() {
-  const days = [0, 1, 2, 3].map(n => addDays(today0(), n));
+  // Deine Aufgaben: was dir zugeteilt ist
+  const mine = todos().filter(t => !t.done && t.assignee && t.assignee === myName()).sort((a, b) => dueKey(a).localeCompare(dueKey(b)) || a.at - b.at);
+  const tasksSec = `<div class="stack"><div class="sechead"><h2 class="h2">Deine Aufgaben</h2><button class="link" data-act="homeTasks">Alle Aufgaben</button></div>
+    ${mine.length ? `<div class="list">${mine.map(todoRow).join("")}</div>` : `<div class="sub">${myName() === "Ich" ? "Trag unter „Haushalt“ deinen Namen ein – dann siehst du hier, was dir zugeteilt ist." : "Dir ist gerade nichts zugeteilt."}</div>`}</div>`;
+
+  // Essen: nur heute und morgen
+  const days = [0, 1].map(n => addDays(today0(), n));
   const slotOrder = Object.keys(SLOTS);
   const planned = days.map(d => {
     const es = S.plan.filter(e => e.date === iso(d)).sort((a, b) => slotOrder.indexOf(a.slot) - slotOrder.indexOf(b.slot));
-    return es.length ? `<div class="stack s6"><div class="h3">${relDay(d)}</div>${es.map(plannedRow).join("")}</div>` : "";
+    return `<div class="stack s6"><div class="h3">${relDay(d)}</div>${es.length ? es.map(plannedRow).join("") : `<button class="link" style="text-align:left" data-act="pickRecipe" data-date="${iso(d)}" data-slot="">Noch nichts geplant – Essen eintragen</button>`}</div>`;
   }).join("");
-  const plannedSec = `<div class="stack"><div class="sechead"><h2 class="h2">Geplant</h2><button class="link" data-act="tab" data-tab="planner">Zum Planer</button></div>
-    ${planned || empty("calplus", "Noch nichts geplant", "Plane Mahlzeiten für die Woche – dann siehst du sie hier und kannst die Zutaten mit einem Tipp auf die Einkaufsliste setzen.", `<button class="btn prom" data-act="tab" data-tab="planner">Woche planen</button>`)}</div>`;
+  const plannedSec = `<div class="stack"><div class="sechead"><h2 class="h2">Essen</h2><button class="link" data-act="tab" data-tab="planner">Zum Planer</button></div>${planned}</div>`;
 
-  const missing = upcomingEntries(7).map(e => ({ e, m: missingFor(e) })).filter(x => x.m.length);
+  const missing = upcomingEntries(2).map(e => ({ e, m: missingFor(e) })).filter(x => x.m.length);
   const missingSec = missing.length ? `<div class="stack"><h2 class="h2">Fehlende Zutaten</h2>
     ${missing.map(({ e, m }) => `<div class="card tint-orange stack s6"><div class="h3" style="font-size:15px">${esc(e.title)} <span class="caption">· ${relDay(fromIso(e.date))}</span></div>
       <div class="sub" style="font-size:15px">${esc(m.slice(0, 6).join(", ") + (m.length > 6 ? " …" : ""))}</div>
       <div><button class="btn small" data-act="missingToList" data-id="${e.id}">${ic("cartplus")}Auf die Einkaufsliste</button></div></div>`).join("")}
     <div class="caption">Berücksichtigt Einkaufsliste und Vorrat. Gleiche Zutaten werden am Namen erkannt.</div></div>` : "";
+  return { title: greeting(), body: tasksSec + plannedSec + missingSec };
+}
 
+/* Vorschläge – stehen bei den Rezepten */
+function suggestionsSection(header = true) {
   const recs = activeRecipes();
+  if (!recs.length) return "";
   const recent = recs.filter(r => r.lastUsed).sort((a, b) => b.lastUsed - a.lastUsed).slice(0, 8);
   const favs = recs.filter(r => r.favorite).slice(0, 8);
-  const recentSec = carousel("Zuletzt verwendet", recent) + carousel("Favoriten", favs) +
-    (!recs.length ? empty("book", "Noch keine Rezepte", "Lege ein Rezept an oder fotografiere eines aus einem Kochbuch.", `<button class="btn prom" data-act="tab" data-tab="recipes">Zu den Rezepten</button>`) : "");
-
   const seasonal = recs.filter(r => seasonalMatches(r).length);
   const quick = recs.filter(r => (totalMinutes(r) ?? 1e9) <= UI.homeMinutes);
   const pantryKeys = S.pantry.map(p => ingredientKey(p.name));
   const withPantry = pantryKeys.length ? recs.filter(r => { const ks = r.ingredients.map(i => ingredientKey(i.name)); return ks.length && ks.filter(k => pantryKeys.some(p => keysMatch(p, k))).length / ks.length >= .5; }) : [];
-  const sug = `<div class="stack s14"><h2 class="h2">Vorschläge</h2>
+  return `<div class="stack s14"><h2 class="h2">Vorschläge</h2>
+    ${carousel("Zuletzt verwendet", recent)}${carousel("Favoriten", favs)}
     ${carousel(`Passend zur Saison (${SEASONS[seasonNow()]})`, seasonal)}
     <div class="stack s6"><div class="picker" role="group" aria-label="Wie viel Zeit hast du?">${[15, 30, 45, 60].map(m => `<button data-act="homeMin" data-m="${m}" aria-pressed="${UI.homeMinutes === m}">${m} Min.</button>`).join("")}</div>
     ${quick.length ? carousel(`In höchstens ${UI.homeMinutes} Minuten`, quick) : `<div class="footnote">Keine Rezepte mit bekannter Gesamtzeit bis ${UI.homeMinutes} Minuten.</div>`}</div>
-    ${carousel("Mit deinem Vorrat", withPantry)}</div>`;
-  return { title: greeting(), body: plannedSec + missingSec + recentSec + sug };
+    ${carousel("Mit deinem Vorrat", withPantry)}</div>
+    ${header ? `<h2 class="h2">Alle Rezepte</h2>` : ""}`;
 }
 
 /* ================= Rezepte ================= */
@@ -1921,6 +1929,7 @@ function libraryScreen() {
     <div class="carousel" style="margin-top:-12px">${Object.entries(CATS).map(([k, [l, i]]) => `<button class="chip ${UI.filter.cats.includes(k) ? "accent" : ""}" data-act="quickCat" data-k="${k}" aria-pressed="${UI.filter.cats.includes(k)}">${ic(i)}${l}</button>`).join("")}</div>
     ${!S.recipes.length ? empty("book", "Noch keine Rezepte", "Lege dein erstes Rezept an – von Hand, aus einem Foto oder per Import.", `<button class="btn prom" data-act="newRecipe">Rezept anlegen</button><button class="btn" data-act="capture">Aus Foto erfassen</button>`) : ""}
     ${S.recipes.length && !shown.length ? `<div class="empty">${ic("search")}<div class="h3">Keine Treffer</div><p>Kein Rezept erfüllt alle Bedingungen. Unten siehst du, warum Rezepte ausgeschlossen wurden.</p><button class="btn" data-act="resetFilter">Filter zurücksetzen</button></div>` : ""}
+    ${!active && !isWide() && shown.length ? suggestionsSection() : ""}
     ${shown.length ? `<div class="list rlist" style="margin-top:-8px">${shown.map(e => row(e, false)).join("")}</div>` : ""}
     ${active && hidden.length ? group(`Ausgeblendet (${hidden.length})`, `<div class="rlist">${hidden.map(e => row(e, true)).join("")}</div>`, "So siehst du, warum ein Rezept nicht angezeigt wird.") : ""}
     ${active && shown.length ? `<div><button class="btn small" data-act="resetFilter">Filter zurücksetzen</button></div>` : ""}
@@ -3022,6 +3031,7 @@ SHEETS.todoEdit = sh => {
 };
 
 const TODO_A = {
+  homeTasks() { UI.tab = "todo"; UI.stacks.todo = []; UI.todoSeg = "tasks"; render(); },
   todoSeg(d) { UI.todoSeg = d.s; render(); if (d.s === "msgs") scrollMsgs(); },
   todoToggle(d) {
     const t = todos().find(x => x.id === d.id); if (!t) return;
