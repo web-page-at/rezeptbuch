@@ -1,5 +1,5 @@
 /* Rezeptbuch – Offline-Speicher der Web-App */
-const VERSION = "1.10.0";
+const VERSION = "1.11.0";
 const APP = "rezeptbuch-app-" + VERSION;
 const CDN = "rezeptbuch-cdn-v1"; // Texterkennung (Tesseract) bleibt über Updates hinweg gespeichert
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"];

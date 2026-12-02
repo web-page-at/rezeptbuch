@@ -154,6 +154,10 @@ html.pwa-root, body.pwa { background: var(--bg); overscroll-behavior: none; }
 .tabbar { flex: none; display: flex; justify-content: space-around; background: var(--bar); backdrop-filter: blur(20px) saturate(1.6); -webkit-backdrop-filter: blur(20px) saturate(1.6); border-top: .5px solid var(--sep); padding: 6px 4px calc(20px + env(safe-area-inset-bottom, 0px)); position: relative; z-index: 20; }
 .app:not(.in-device) .tabbar { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
 .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; font-weight: 500; color: var(--label-2); padding: 2px 0; letter-spacing: .01em; }
+.swatches { display: flex; flex-wrap: wrap; gap: 12px; padding: 4px 0; }
+.swatch { width: 38px; height: 38px; border-radius: 50%; background: linear-gradient(135deg, var(--sw) 50%, var(--sw2) 50%); display: grid; place-items: center; color: #fff; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+.swatch.on { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--sw); }
+.swatch svg { width: 18px; height: 18px; filter: drop-shadow(0 1px 1px rgba(0,0,0,.4)); }
 /* Start */
 .page.home { gap: 22px; }
 .home-date { color: var(--label-2); font-size: 15px; font-weight: 500; margin-top: -14px; }
@@ -1771,7 +1775,7 @@ const UI = {
   servings: {}, timers: [], wake: "unknown", look: "system", deviceKind: "iphone", doneOpen: false, plannerDay: null,
 };
 const TAB_TITLE = { home: "Start", recipes: "Rezepte", planner: "Speiseplaner", shopping: "Einkaufsliste", todo: "To-do", household: "Haushalt" };
-const TABS = [["home", "Start", "house"], ["recipes", "Rezepte", "book"], ["planner", "Planer", "calendar"], ["shopping", "Einkauf", "cart"], ["todo", "To-do", "list"], ["household", "Haushalt", "people"]];
+const TABS = [["home", "Start", "house"], ["recipes", "Rezepte", "book"], ["planner", "Planer", "calendar"], ["shopping", "Einkauf", "cart"], ["todo", "To-do", "list"]];
 const isWide = () => ($("#app")?.clientWidth || 0) >= 760;
 const topSheet = () => UI.sheets[UI.sheets.length - 1];
 function greeting() { const h = new Date().getHours(); return h >= 5 && h < 11 ? "Guten Morgen" : h >= 11 && h < 17 ? "Hallo" : "Guten Abend"; }
@@ -1807,10 +1811,10 @@ function rootScreen(tab) {
 }
 function rootTitle(tab) { return tab === "home" ? greeting() : TAB_TITLE[tab]; }
 function routeTitle(rt) {
-  return { detail: (recipeById(rt.id) || {}).title || "Rezept", trash: "Papierkorb", pantry: "Vorrat", log: "Verlauf", settings: "Einstellungen", dups: "Duplikate" }[rt.v] || "";
+  return { detail: (recipeById(rt.id) || {}).title || "Rezept", trash: "Papierkorb", pantry: "Vorrat", log: "Verlauf", settings: "Daten und Datenschutz", dups: "Duplikate", prefs: "Einstellungen", household: "Haushalt" }[rt.v] || "";
 }
 function routeScreen(rt, backLabel) {
-  const scr = { detail: detailScreen, trash: trashScreen, pantry: pantryScreen, log: logScreen, settings: settingsScreen, dups: dupsScreen }[rt.v](rt);
+  const scr = { detail: detailScreen, trash: trashScreen, pantry: pantryScreen, log: logScreen, settings: settingsScreen, dups: dupsScreen, prefs: prefsScreen, household: householdScreen }[rt.v](rt);
   if (backLabel) scr.left = backBtn(backLabel) + (scr.left || "");
   return scr;
 }
@@ -1839,7 +1843,7 @@ function render() {
   }
   const now = new Date();
   const status = `<div class="status"><span class="tnum">${F_TIME.format(now)}</span><span class="icons">${STATUS_ICONS}</span></div>`;
-  const sidebar = `<nav class="sidebar" aria-label="Bereiche"><h2>Rezeptbuch</h2>${TABS.map(([k, l, i]) => `<button class="side-item" data-act="tab" data-tab="${k}" ${UI.tab === k ? 'aria-current="page"' : ""}>${ic(i)}${l}${k === "todo" ? todoBadge() : ""}</button>`).join("")}</nav>`;
+  const sidebar = `<nav class="sidebar" aria-label="Bereiche"><h2>Rezeptbuch</h2>${TABS.map(([k, l, i]) => `<button class="side-item" data-act="tab" data-tab="${k}" ${UI.tab === k ? 'aria-current="page"' : ""}>${ic(i)}${l}${k === "todo" ? todoBadge() : ""}</button>`).join("")}<button class="side-item" data-act="openPrefs">${ic("gear")}Einstellungen</button></nav>`;
   const tabbar = `<nav class="tabbar" aria-label="Bereiche">${TABS.map(([k, l, i]) => `<button class="tab" data-act="tab" data-tab="${k}" ${UI.tab === k ? 'aria-current="page"' : ""}>${ic(i)}<span>${l}</span>${k === "todo" ? todoBadge() : ""}</button>`).join("")}</nav>`;
   app.innerHTML = `<div class="shell">${status}<div class="main">${sidebar}<div class="content">${content}</div></div>${tabbar}</div>
     ${UI.cook ? cookView() : ""}${UI.sheets.map(sheetView).join("")}${UI.dialog ? dialogView() : ""}
@@ -1914,7 +1918,7 @@ function homeScreen() {
 
   const tasksSec = `<div class="stack s10"><div class="sechead"><h2 class="h2">Deine Aufgaben</h2><button class="link" data-act="homeTasks">Alle</button></div>
     ${mine.length ? `<div class="list">${mine.slice(0, 6).map(todoRow).join("")}</div>${mine.length > 6 ? `<button class="link" style="text-align:left" data-act="homeTasks">Noch ${mine.length - 6} weitere</button>` : ""}`
-      : `<div class="card row" style="gap:12px">${ic("check")}<span class="sub">${name === "Ich" ? "Trag unter „Haushalt“ deinen Namen ein – dann siehst du hier, was dir zugeteilt ist." : "Dir ist gerade nichts zugeteilt."}</span></div>`}</div>`;
+      : `<div class="card row" style="gap:12px">${ic("check")}<span class="sub">${name === "Ich" ? "Trag unter Einstellungen → Haushalt deinen Namen ein – dann siehst du hier, was dir zugeteilt ist." : "Dir ist gerade nichts zugeteilt."}</span></div>`}</div>`;
 
   const mEs = dayEs(tomorrow);
   const tomorrowSec = `<div class="stack s10"><h2 class="h2">Morgen</h2>
@@ -1927,7 +1931,7 @@ function homeScreen() {
       <div><button class="btn small" data-act="missingToList" data-id="${e.id}">${ic("cartplus")}Auf die Einkaufsliste</button></div></div>`).join("")}</div>` : "";
 
   const head = `<div class="home-date">${esc(F_LONG.format(today))}${S.household ? ` · ${esc(S.household)}` : ""}</div>`;
-  return { title: greeting() + (name && name !== "Ich" ? ", " + name : ""), pageCls: "home", body: head + tiles + todaySec + tasksSec + tomorrowSec + missingSec };
+  return { title: greeting() + (name && name !== "Ich" ? ", " + name : ""), pageCls: "home", right: navIcon("openPrefs", "gear", "Einstellungen"), body: head + tiles + todaySec + tasksSec + tomorrowSec + missingSec };
 }
 
 /* Vorschläge – stehen bei den Rezepten */
@@ -2247,7 +2251,7 @@ function householdScreenApp() {
   const meM = me();
   const top = `${group("Haushalt", `<div class="cell"><input id="hh-name" value="${esc(S.household)}" data-input="householdName" aria-label="Name des Haushalts" placeholder="Name des Haushalts"></div>`)}
     ${group("Profil", `<div class="cell"><label class="lbl" for="profile-name">Dein Name</label><input id="profile-name" value="${esc(meM.name)}" data-input="profileName" placeholder="Dein Name"></div>`, "Der Name erscheint bei den anderen im Verlauf, z. B. „" + esc(meM.name) + " hat Milch abgehakt“.")}`;
-  const tools = group("", navCell("push", "Verlauf der Änderungen", "history", "", `data-v="log"`) + navCell("push", "Doppelte Rezepte finden", "copy", "", `data-v="dups"`) + navCell("push", "Einstellungen und Datenschutz", "gear", "", `data-v="settings"`));
+  const tools = group("", navCell("push", "Verlauf der Änderungen", "history", "", `data-v="log"`) + navCell("push", "Doppelte Rezepte finden", "copy", "", `data-v="dups"`) + navCell("push", "Daten und Datenschutz", "lock", "", `data-v="settings"`));
   let shared;
   if (!SYNC_ON) {
     shared = group("Gemeinsam nutzen", `<div class="cell"><span class="ico" style="background:var(--orange)">${ic("sync")}</span><span class="grow stack s2"><span>Nur auf diesem Handy gespeichert</span><span class="caption">Der Abgleich zwischen den Handys ist noch nicht eingerichtet.</span></span></div>`, "Bis dahin bleiben alle Daten auf diesem Handy.");
@@ -2266,11 +2270,10 @@ function settingsScreenApp() {
   const st = S.settings;
   const body = `
     ${group("Fotos und Texterkennung", `<div class="cell"><span class="grow">Originalfotos am Rezept speichern</span>${toggle("t-src", st.storeSourceImages, "storeSrc")}</div><div class="cell"><span class="grow">Rezepte erkennen</span><span class="val">${SYNC_ON ? "KI (Google Gemini)" : "auf diesem Handy"}</span></div><div class="cell"><span class="grow">Ohne Internet</span><span class="val">Texterkennung am Handy</span></div>`, SYNC_ON ? "Mit Internet liest eine KI (Google Gemini, kostenloser Tarif) die Fotos – auch Handschrift und mehrere Rezepte pro Seite. Dafür gehen die Fotos an Google; im kostenlosen Tarif darf Google sie zur Verbesserung seiner Dienste verwenden. Die KI ergänzt nichts: Unleserliches wird markiert. Ohne Internet liest das Handy selbst (Tesseract)." : "Fotos werden direkt auf dem Handy gelesen und nicht hochgeladen. Beim ersten Scan lädt die App einmalig die deutsche Texterkennung (Tesseract, einige MB) aus dem Internet. Danach ist sie gespeichert.")}
-    ${group("Erinnerungen", `<div class="cell"><span class="grow footnote" style="padding:0">Erinnerungen an Mahlzeiten und den Einkauf gibt es in der Web-App nicht – dafür bräuchte es einen eigenen Server.</span></div>`)}
     ${group("Deine Daten", `<button class="cell btncell indent" data-act="exportAll"><span class="ico">${ic("share")}</span>Alle Daten sichern (Datei)</button><button class="cell btncell indent" data-act="importJson"><span class="ico">${ic("import")}</span>Datei importieren</button><button class="cell btncell indent" data-act="removeSamples"><span class="ico">${ic("sparkles")}</span>Beispielrezepte entfernen</button><button class="cell btncell indent" data-act="restoreSamples"><span class="ico">${ic("history")}</span>Beispielrezepte wiederherstellen</button>`, "Alle Daten liegen im Speicher dieses Handys. Sichere sie ab und zu, z. B. in der Dateien-App. Die Sicherung enthält Rezepte (auch im schema.org-Format), Speiseplan und Einkaufsliste.")}
     ${group("", `<button class="cell destructive" data-act="deleteAll">Alle Daten löschen</button>`, S.sync ? "Löscht alle Rezepte, Pläne und Listen – auch bei allen Mitgliedern des Haushalts." : "Löscht alle Rezepte, Pläne und Listen auf diesem Handy.")}
     ${group("Über diese App", `<div class="cell"><span class="grow">Version</span><span class="val">1.0 (Web-App)</span></div><div class="cell"><span class="footnote">Keine Werbung, kein Tracking, keine Konten, keine kostenpflichtigen Dienste. Die Texterkennung ohne Internet stammt aus dem freien Projekt Tesseract. ${SYNC_ON ? "Der Abgleich läuft über Supabase (kostenloser Tarif, Server in der EU (Irland))." : ""}</span></div>`)}`;
-  return { title: "Einstellungen", body, pageCls: "grouped narrow" };
+  return { title: "Daten und Datenschutz", body, pageCls: "grouped narrow" };
 }
 function dupsScreen() {
   const recs = activeRecipes();
@@ -2688,10 +2691,11 @@ function hashOf(o) { const s = JSON.stringify(o); let h = 5381; for (let i = 0; 
 function loadScript(src) {
   return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.async = true; s.onload = res; s.onerror = () => rej(new Error("offline")); document.head.appendChild(s); });
 }
+function onHouseholdPage() { const st = UI.stacks[UI.tab] || [], top = st[st.length - 1]; return !!top && (top.v === "household" || top.v === "prefs"); }
 function setSync(state, err = "") {
   UI.sync.state = state; UI.sync.err = err;
   if (state === "ok") UI.sync.at = Date.now();
-  if (UI.tab === "household" && !UI.sheets.length && !UI.dialog) render();
+  if (onHouseholdPage() && !UI.sheets.length && !UI.dialog) render();
 }
 const syncErrText = e => {
   const m = (e && (e.message || e.error_description || e.msg)) || String(e || "");
@@ -2833,7 +2837,7 @@ async function syncRun() {
     saveLocal();
     ensureLive();
     UI.sync.state = "ok"; UI.sync.at = Date.now(); UI.sync.err = "";
-    if (changed || UI.tab === "household") render();
+    if (changed || onHouseholdPage()) render();
   } catch (e) {
     setSync(navigator.onLine === false ? "offline" : "error", syncErrText(e));
   } finally {
@@ -3042,7 +3046,7 @@ function todoScreen() {
     <div class="row todo-opts" style="gap:8px"><label class="todo-opt grow"><span>Für</span><select id="todo-who" data-change="todoNewWho" aria-label="Für wen"><option value="">alle</option>${names.map(n => `<option value="${esc(n)}" ${nw.assignee === n ? "selected" : ""}>${esc(n === myName() ? n + " (ich)" : n)}</option>`).join("")}</select></label>
     </div><div class="row todo-opts" style="gap:8px"><label class="todo-opt grow"><span>Bis</span><input id="todo-due" type="date" value="${esc(nw.due)}" data-change="todoNewDue" aria-label="Fällig am"></label>
     <label class="todo-opt" style="flex:0 0 auto"><span>um</span><input id="todo-time" type="time" value="${esc(nw.time)}" data-change="todoNewTime" aria-label="Uhrzeit" style="width:88px"></label></div></form>`;
-  const nameHint = myName() === "Ich" ? `<div class="caption">Tipp: Trag unter „Haushalt“ → „Dein Name“ deinen Namen ein, damit dir andere Aufgaben zuteilen können.</div>` : "";
+  const nameHint = myName() === "Ich" ? `<div class="caption">Tipp: Trag unter Einstellungen (Zahnrad auf „Start“) → Haushalt deinen Namen ein, damit dir andere Aufgaben zuteilen können.</div>` : "";
   const body = picker + pushCard() + add + nameHint + (!list.length
     ? empty("list", "Keine Aufgaben", "Trag oben ein, was im Haushalt zu tun ist. Alle Mitglieder sehen die Liste und können abhaken. Tippe auf eine Aufgabe, um sie jemandem zuzuteilen oder ein Datum zu setzen.")
     : (open.length ? `<div class="list">${open.map(todoRow).join("")}</div>` : `<div class="sub">Alles erledigt.</div>`) +
@@ -3064,7 +3068,7 @@ function messagesScreen(picker) {
   const form = `<form class="row" data-submit="msgSend" style="gap:8px"><div class="search grow">${ic("pencil")}<input id="msg-in" placeholder="Nachricht an den Haushalt" autocomplete="off" enterkeyhint="send" aria-label="Nachricht"></div><button class="btn prom" type="submit">Senden</button></form>`;
   const sync = typeof SYNC_ON !== "undefined" && SYNC_ON;
   const body = picker + pushCard() + (list.length ? `<div class="msgs">${bubbles}</div>` : empty("people", "Noch keine Nachrichten", "Schreib etwas an alle im Haushalt, z. B. „Bin um 18 Uhr zuhause“ oder „Bitte Brot mitnehmen“."))
-    + form + `<div class="caption">${sync && !S.sync ? "Nachrichten erreichen die anderen erst, wenn ihr unter „Haushalt“ verbunden seid." : "Nachrichten gehen an alle im Haushalt und erscheinen dort, sobald die App offen ist."}</div>`;
+    + form + `<div class="caption">${sync && !S.sync ? "Nachrichten erreichen die anderen erst, wenn ihr unter Einstellungen → Haushalt verbunden seid." : "Nachrichten gehen an alle im Haushalt und erscheinen dort, sobald die App offen ist."}</div>`;
   return { title: "Nachrichten", body };
 }
 
@@ -3197,7 +3201,7 @@ async function pushEnable() {
   const st = pushState();
   if (st === "needInstall") { alertBox("Erst zum Home-Bildschirm hinzufügen", "Auf dem iPhone gibt es Mitteilungen nur für Apps auf dem Home-Bildschirm: in Safari auf „Teilen“ und dann „Zum Home-Bildschirm“ tippen, Rezeptbuch dort öffnen und hier noch einmal einschalten.", [{ label: "Verstanden", style: "bold" }]); return; }
   if (st === "unsupported") { toast("Dieses Gerät unterstützt keine Mitteilungen für Web-Apps (iPhone: ab iOS 16.4).", true); return; }
-  if (!S.sync) { toast("Verbinde zuerst den Haushalt unter „Haushalt“ – Mitteilungen kommen von den anderen Mitgliedern.", true); return; }
+  if (!S.sync) { toast("Verbinde zuerst den Haushalt unter Einstellungen → Haushalt – Mitteilungen kommen von den anderen Mitgliedern.", true); return; }
   // Die Erlaubnis muss direkt beim Tippen abgefragt werden (iPhone)
   const perm = await Notification.requestPermission();
   if (perm !== "granted") { toast("Mitteilungen wurden nicht erlaubt. Einschalten geht in den iPhone-Einstellungen unter „Mitteilungen“ → Rezeptbuch.", true); render(); return; }
@@ -3255,6 +3259,60 @@ if (PWA && "serviceWorker" in navigator) {
   // Anmeldung beim Start auffrischen (z. B. neuer Name)
   setTimeout(() => { if (pushState() === "on" && S.sync) pushSubscribe().catch(() => {}); }, 6000);
 }
+/* ================= Einstellungen: Darstellung, Haushalt, Mitteilungen ================= */
+const ACCENTS = {
+  green: ["Grün", "#2d7a5e", "#6bc79e", "#062b1d"],
+  teal: ["Petrol", "#0e7c86", "#5fd3dc", "#02292c"],
+  blue: ["Blau", "#0a62c9", "#5aa8ff", "#04213f"],
+  purple: ["Lila", "#7a3fb8", "#c99bf2", "#2a0f45"],
+  pink: ["Rosa", "#c2185b", "#ff8ab5", "#3d0a1f"],
+  red: ["Rot", "#c4291c", "#ff6b5e", "#3d0905"],
+  orange: ["Orange", "#b25a00", "#ffb340", "#3a1f00"],
+  graphite: ["Graphit", "#3a3a3c", "#d1d1d6", "#1c1c1e"],
+};
+const LOOKS = { system: "Automatisch", light: "Hell", dark: "Dunkel" };
+const prefGet = (k, d) => { try { return localStorage.getItem("rezeptbuch-" + k) || d; } catch (e) { return d; } };
+const prefSet = (k, v) => { try { localStorage.setItem("rezeptbuch-" + k, v); } catch (e) { /* egal */ } };
+const darkMQ = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme() {
+  const app = $("#app"); if (!app) return;
+  const look = prefGet("look", "system"), acc = ACCENTS[prefGet("accent", "green")] || ACCENTS.green;
+  if (PWA || look !== "system") { UI.look = look; if (look === "system") app.removeAttribute("data-look"); else app.dataset.look = look; }
+  const dark = UI.look === "dark" || (UI.look === "system" && darkMQ.matches);
+  app.style.setProperty("--accent", dark ? acc[2] : acc[1]);
+  app.style.setProperty("--on-accent", dark ? acc[3] : "#ffffff");
+  app.style.setProperty("--accent-soft", `color-mix(in srgb, ${dark ? acc[2] : acc[1]} ${dark ? 18 : 14}%, transparent)`);
+  const meta = document.querySelector('meta[name="theme-color"]:not([media])');
+  if (meta) meta.content = dark ? "#000000" : "#f2f2f7";
+}
+try { darkMQ.addEventListener("change", applyTheme); } catch (e) { /* ältere Browser */ }
+applyTheme();
+
+function prefsScreen() {
+  const look = prefGet("look", "system"), accent = prefGet("accent", "green");
+  const looks = `<div class="cell"><div class="picker grow">${Object.entries(LOOKS).map(([k, l]) => `<button data-act="setLook" data-k="${k}" aria-pressed="${look === k}">${l}</button>`).join("")}</div></div>`;
+  const swatches = `<div class="cell"><div class="swatches">${Object.entries(ACCENTS).map(([k, [l, c1, c2]]) => `<button class="swatch ${accent === k ? "on" : ""}" data-act="setAccent" data-k="${k}" aria-label="${l}" aria-pressed="${accent === k}" style="--sw:${c1};--sw2:${c2}">${accent === k ? ic("check") : ""}</button>`).join("")}</div></div>
+    <div class="cell"><span class="grow">Farbe</span><span class="val">${esc(ACCENTS[accent] ? ACCENTS[accent][0] : "Grün")}</span></div>`;
+  const preview = `<div class="cell"><div class="row grow" style="gap:8px;flex-wrap:wrap"><button class="btn small prom" tabindex="-1">Hinzufügen</button><span class="chip accent">${ic("leaf")}Beispiel</span><span class="link">Link</span><span class="check on" style="pointer-events:none">${ic("check")}</span></div></div>`;
+  const hh = S.sync ? (S.household || "Haushalt") + " · " + S.members.length + " Mitglied" + (S.members.length === 1 ? "" : "er") : "nicht verbunden";
+  const ps = pushState();
+  const pushCell = ps === "on" ? `<div class="cell"><span class="grow">Mitteilungen auf diesem Gerät</span><span class="val">An</span></div><button class="cell btncell" data-act="pushOff">Ausschalten</button>`
+    : ps === "off" ? `<button class="cell btncell indent" data-act="pushOn"><span class="ico">${ic("bell")}</span>Mitteilungen einschalten</button>`
+    : `<div class="cell"><span class="grow footnote" style="padding:0">${ps === "denied" ? "In den iPhone-Einstellungen ausgeschaltet (Einstellungen → Mitteilungen → Rezeptbuch)." : ps === "needInstall" ? "Erst die App zum Home-Bildschirm hinzufügen und von dort öffnen." : "Auf diesem Gerät nicht verfügbar."}</span></div>`;
+  const body = `
+    ${group("Erscheinungsbild", looks, "„Automatisch“ folgt der Einstellung des iPhones (Hell am Tag, Dunkel in der Nacht).")}
+    ${group("Farbe der App", swatches + preview, "Gilt nur auf diesem Gerät – jede:r im Haushalt kann eine eigene Farbe wählen.")}
+    ${group("Haushalt", navCell("push", "Haushalt verwalten", "people", esc(hh), `data-v="household"`), "Name, Mitglieder, Einladungscode, Abgleich und Verlauf.")}
+    ${group("Mitteilungen", pushCell, "Bei neuen Nachrichten, zugeteilten Aufgaben und wenn etwas fällig ist.")}
+    ${group("", navCell("push", "Daten und Datenschutz", "lock", "", `data-v="settings"`))}`;
+  return { title: "Einstellungen", body, pageCls: "grouped narrow" };
+}
+const PREFS_A = {
+  openPrefs() { push({ v: "prefs" }); },
+  setLook(d) { prefSet("look", d.k); applyTheme(); render(); },
+  setAccent(d) { prefSet("accent", d.k); applyTheme(); render(); },
+};
+setTimeout(applyTheme, 0);
 /* ================= Navigation, Meldungen ================= */
 let toastTimer = null;
 function toast(text, err = false) {
@@ -3861,7 +3919,7 @@ const SUB = {
   fExclude(form) { const v = form.querySelector("input").value.trim(); if (v) { topSheet().draft.exclude.push(v); render(); } },
 };
 
-Object.assign(A, TODO_A, PUSH_A); Object.assign(SUB, TODO_SUB); Object.assign(CH, TODO_CH);
+Object.assign(A, TODO_A, PUSH_A, PREFS_A); Object.assign(SUB, TODO_SUB); Object.assign(CH, TODO_CH);
 
 /* ================= Ereignisse ================= */
 function bindEvents() {
