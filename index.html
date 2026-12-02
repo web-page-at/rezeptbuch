@@ -154,6 +154,20 @@ html.pwa-root, body.pwa { background: var(--bg); overscroll-behavior: none; }
 .tabbar { flex: none; display: flex; justify-content: space-around; background: var(--bar); backdrop-filter: blur(20px) saturate(1.6); -webkit-backdrop-filter: blur(20px) saturate(1.6); border-top: .5px solid var(--sep); padding: 6px 4px calc(20px + env(safe-area-inset-bottom, 0px)); position: relative; z-index: 20; }
 .app:not(.in-device) .tabbar { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
 .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; font-weight: 500; color: var(--label-2); padding: 2px 0; letter-spacing: .01em; }
+.tab { position: relative; }
+.tab-badge { position: absolute; top: 0; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px; background: var(--red); color: #fff; font: 600 11px/17px -apple-system, system-ui, sans-serif; font-style: normal; text-align: center; }
+.side-item { position: relative; }
+.side-item .tab-badge { position: static; margin-left: auto; }
+.msgs { display: flex; flex-direction: column; gap: 6px; }
+.msg { align-self: flex-start; max-width: 80%; display: flex; flex-direction: column; gap: 2px; }
+.msg.mine { align-self: flex-end; align-items: flex-end; }
+.msg-a { font-size: 12px; color: var(--label-2); padding: 0 12px; }
+.msg-b { background: var(--fill); color: var(--label); padding: 8px 12px; border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.3; }
+.msg.mine .msg-b { background: var(--accent); color: #fff; }
+.msg-t { font-size: 11px; color: var(--label-2); padding: 0 12px; display: flex; align-items: center; gap: 6px; }
+.msg-del { color: var(--label-2); display: inline-flex; padding: 2px; }
+.msg-del svg { width: 14px; height: 14px; }
+.msg-day { align-self: center; font-size: 12px; font-weight: 600; color: var(--label-2); margin: 8px 0 2px; }
 .tab svg { width: 26px; height: 26px; }
 .tab[aria-current="page"] { color: var(--accent); }
 
@@ -1725,13 +1739,13 @@ function exportAll() {
 }
 /* ================= Oberflächen-Zustand ================= */
 const UI = {
-  tab: "home", stacks: { home: [], recipes: [], planner: [], shopping: [], household: [] },
+  tab: "home", stacks: { home: [], recipes: [], planner: [], shopping: [], todo: [], household: [] },
   sheets: [], dialog: null, cook: null, toast: null, banner: null,
   search: "", sort: "title", filter: emptyFilter(), plannerView: "month", homeMinutes: 30,
   servings: {}, timers: [], wake: "unknown", look: "system", deviceKind: "iphone", doneOpen: false, plannerDay: null,
 };
-const TAB_TITLE = { home: "Start", recipes: "Rezepte", planner: "Speiseplaner", shopping: "Einkaufsliste", household: "Haushalt" };
-const TABS = [["home", "Start", "house"], ["recipes", "Rezepte", "book"], ["planner", "Planer", "calendar"], ["shopping", "Einkauf", "cart"], ["household", "Haushalt", "people"]];
+const TAB_TITLE = { home: "Start", recipes: "Rezepte", planner: "Speiseplaner", shopping: "Einkaufsliste", todo: "To-do", household: "Haushalt" };
+const TABS = [["home", "Start", "house"], ["recipes", "Rezepte", "book"], ["planner", "Planer", "calendar"], ["shopping", "Einkauf", "cart"], ["todo", "To-do", "list"], ["household", "Haushalt", "people"]];
 const isWide = () => ($("#app")?.clientWidth || 0) >= 760;
 const topSheet = () => UI.sheets[UI.sheets.length - 1];
 function greeting() { const h = new Date().getHours(); return h >= 5 && h < 11 ? "Guten Morgen" : h >= 11 && h < 17 ? "Hallo" : "Guten Abend"; }
@@ -1763,7 +1777,7 @@ function column(scr, key, cls = "") {
   </section>`;
 }
 function rootScreen(tab) {
-  return { home: homeScreen, recipes: libraryScreen, planner: plannerScreen, shopping: shoppingScreen, household: householdScreen }[tab]();
+  return { home: homeScreen, recipes: libraryScreen, planner: plannerScreen, shopping: shoppingScreen, todo: todoScreen, household: householdScreen }[tab]();
 }
 function rootTitle(tab) { return tab === "home" ? greeting() : TAB_TITLE[tab]; }
 function routeTitle(rt) {
@@ -1799,8 +1813,8 @@ function render() {
   }
   const now = new Date();
   const status = `<div class="status"><span class="tnum">${F_TIME.format(now)}</span><span class="icons">${STATUS_ICONS}</span></div>`;
-  const sidebar = `<nav class="sidebar" aria-label="Bereiche"><h2>Rezeptbuch</h2>${TABS.map(([k, l, i]) => `<button class="side-item" data-act="tab" data-tab="${k}" ${UI.tab === k ? 'aria-current="page"' : ""}>${ic(i)}${l}</button>`).join("")}</nav>`;
-  const tabbar = `<nav class="tabbar" aria-label="Bereiche">${TABS.map(([k, l, i]) => `<button class="tab" data-act="tab" data-tab="${k}" ${UI.tab === k ? 'aria-current="page"' : ""}>${ic(i)}<span>${l}</span></button>`).join("")}</nav>`;
+  const sidebar = `<nav class="sidebar" aria-label="Bereiche"><h2>Rezeptbuch</h2>${TABS.map(([k, l, i]) => `<button class="side-item" data-act="tab" data-tab="${k}" ${UI.tab === k ? 'aria-current="page"' : ""}>${ic(i)}${l}${k === "todo" ? todoBadge() : ""}</button>`).join("")}</nav>`;
+  const tabbar = `<nav class="tabbar" aria-label="Bereiche">${TABS.map(([k, l, i]) => `<button class="tab" data-act="tab" data-tab="${k}" ${UI.tab === k ? 'aria-current="page"' : ""}>${ic(i)}<span>${l}</span>${k === "todo" ? todoBadge() : ""}</button>`).join("")}</nav>`;
   app.innerHTML = `<div class="shell">${status}<div class="main">${sidebar}<div class="content">${content}</div></div>${tabbar}</div>
     ${UI.cook ? cookView() : ""}${UI.sheets.map(sheetView).join("")}${UI.dialog ? dialogView() : ""}
     ${UI.toast ? `<div class="toast-wrap"><div class="toast ${UI.toast.err ? "err" : ""}" role="status">${ic(UI.toast.err ? "warn" : "check")}<span>${esc(UI.toast.text)}</span></div></div>` : ""}
@@ -2600,6 +2614,8 @@ const SYNC_KINDS = {
   template: { get: () => S.templates, set: a => S.templates = a },
   log: { get: () => S.log, set: a => S.log = a },
   member: { get: () => S.members, set: a => S.members = a },
+  todo: { get: () => todos(), set: a => S.todos = a },
+  message: { get: () => msgs(), set: a => S.messages = a },
   meta: { get: () => [{ id: "household", name: S.household }], set: a => { if (a[0]) S.household = a[0].name; } },
 };
 let sb = null, sbChannel = null, syncTimer = null, syncBusy = false, syncAgain = false, memberOk = null;
@@ -2666,6 +2682,7 @@ function localEntities() {
 }
 function applyRemote(rows) {
   const h = S.sync.h, local = localEntities();
+  const msgBefore = new Set(msgs().map(m => m.id));
   let changed = false;
   for (const row of rows) {
     const key = row.kind + "\u0001" + row.id, kind = SYNC_KINDS[row.kind];
@@ -2688,6 +2705,7 @@ function applyRemote(rows) {
   if (changed) {
     S.log.sort((a, b) => b.at - a.at); if (S.log.length > 200) S.log.length = 200;
     if (!S.members.some(m => m.id === S.device)) S.members.push({ id: S.device, name: "Ich", role: "member" });
+    notifyNewMessages(msgBefore);
   }
   return changed;
 }
@@ -2912,6 +2930,144 @@ async function runAi(sh) {
     if (!/Urheberrecht/.test(e.message || "")) toast("KI gerade nicht erreichbar – das Handy liest selbst.", true);
     render(); runOcr(sh);
   }
+}
+/* ================= To-do und Nachrichten im Haushalt ================= */
+const todos = () => S.todos || (S.todos = []);
+const msgs = () => S.messages || (S.messages = []);
+UI.todoSeg = "tasks"; UI.todoDoneOpen = false;
+let msgSeen = 0;
+try { msgSeen = +localStorage.getItem("rezeptbuch-msg-seen") || 0; } catch (e) { /* egal */ }
+function markMsgsSeen() {
+  const last = msgs().reduce((m, x) => Math.max(m, x.at || 0), 0);
+  if (last > msgSeen) { msgSeen = last; try { localStorage.setItem("rezeptbuch-msg-seen", String(last)); } catch (e) { /* egal */ } }
+}
+const unreadMsgs = () => msgs().filter(m => m.at > msgSeen && m.authorId !== S.device).length;
+const todoBadge = () => { const n = unreadMsgs(); return n ? `<i class="tab-badge">${n > 9 ? "9+" : n}</i>` : ""; };
+function scrollMsgs() { const sc = $("#app .column:last-child .scroll"); if (sc) sc.scrollTop = sc.scrollHeight; }
+
+function todoRow(t) {
+  const over = !t.done && t.due && t.due < iso(today0());
+  const who = n => n === myName() ? "dich" : n;
+  const meta = [t.assignee ? "Für " + who(t.assignee) : "", t.due ? "bis " + relDay(fromIso(t.due)) : "",
+    t.done ? (t.doneBy ? "Erledigt von " + (t.doneBy === myName() ? "dir" : t.doneBy) : "") : (t.createdBy && t.createdBy !== myName() ? "von " + t.createdBy : "")].filter(Boolean).join(" · ");
+  return `<div class="cell shop-item" style="padding-top:8px;padding-bottom:8px">
+    <button class="check ${t.done ? "on" : ""}" data-act="todoToggle" data-id="${t.id}" aria-label="${esc(t.text)} ${t.done ? "wieder öffnen" : "abhaken"}" aria-pressed="${!!t.done}">${ic("check")}</button>
+    <button class="grow stack s2" style="text-align:left" data-act="todoEdit" data-id="${t.id}">
+      <span class="name ${t.done ? "done" : ""}">${esc(t.text)}</span>
+      ${t.note ? `<span class="caption">${esc(t.note)}</span>` : ""}
+      ${meta ? `<span class="caption" ${over ? 'style="color:var(--red)"' : ""}>${esc(meta)}${over ? " – überfällig" : ""}</span>` : ""}
+    </button></div>`;
+}
+
+function todoScreen() {
+  const seg = UI.todoSeg;
+  if (seg === "msgs") markMsgsSeen();
+  const n = unreadMsgs();
+  const picker = `<div class="picker" role="group" aria-label="Ansicht"><button data-act="todoSeg" data-s="tasks" aria-pressed="${seg === "tasks"}">Aufgaben</button><button data-act="todoSeg" data-s="msgs" aria-pressed="${seg === "msgs"}">Nachrichten${n ? ` (${n})` : ""}</button></div>`;
+  if (seg === "msgs") return messagesScreen(picker);
+  const list = todos();
+  const open = list.filter(t => !t.done).sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999") || a.at - b.at);
+  const done = list.filter(t => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  const add = `<form class="row" data-submit="todoAdd" style="gap:8px"><div class="search grow">${ic("plus")}<input id="todo-add" placeholder="z. B. Müll rausbringen" autocomplete="off" aria-label="Neue Aufgabe"></div><button class="btn prom" type="submit">Hinzufügen</button></form>`;
+  const body = picker + add + (!list.length
+    ? empty("list", "Keine Aufgaben", "Trag oben ein, was im Haushalt zu tun ist. Alle Mitglieder sehen die Liste und können abhaken. Tippe auf eine Aufgabe, um sie jemandem zuzuteilen oder ein Datum zu setzen.")
+    : (open.length ? `<div class="list">${open.map(todoRow).join("")}</div>` : `<div class="sub">Alles erledigt.</div>`) +
+      (done.length ? `<div class="group" style="margin-top:0"><button class="group-h row" style="gap:6px;text-align:left" data-act="todoDoneToggle" aria-expanded="${UI.todoDoneOpen}">${ic(UI.todoDoneOpen ? "chevD" : "chevR", "")}Erledigt (${done.length})</button>
+        ${UI.todoDoneOpen ? `<div class="list">${done.map(todoRow).join("")}</div><div><button class="btn small" data-act="todoClearDone">${ic("trash")}Erledigte löschen</button></div>` : ""}</div>` : ""));
+  return { title: "To-do", right: navIcon("todoShare", "share", "Aufgaben teilen"), body };
+}
+
+function messagesScreen(picker) {
+  const list = msgs().slice().sort((a, b) => a.at - b.at).slice(-200);
+  let lastDay = "";
+  const bubbles = list.map(m => {
+    const mine = m.authorId === S.device, day = iso(new Date(m.at));
+    const sep = day !== lastDay ? `<div class="msg-day">${esc(relDay(fromIso(day)))}</div>` : "";
+    lastDay = day;
+    return sep + `<div class="msg ${mine ? "mine" : ""}">${mine ? "" : `<div class="msg-a">${esc(m.author || "?")}</div>`}<div class="msg-b">${esc(m.text)}</div>
+      <div class="msg-t">${F_TIME.format(new Date(m.at))}${mine ? `<button class="msg-del" data-act="msgDelete" data-id="${m.id}" aria-label="Nachricht löschen">${ic("trash")}</button>` : ""}</div></div>`;
+  }).join("");
+  const form = `<form class="row" data-submit="msgSend" style="gap:8px"><div class="search grow">${ic("pencil")}<input id="msg-in" placeholder="Nachricht an den Haushalt" autocomplete="off" enterkeyhint="send" aria-label="Nachricht"></div><button class="btn prom" type="submit">Senden</button></form>`;
+  const sync = typeof SYNC_ON !== "undefined" && SYNC_ON;
+  const body = picker + (list.length ? `<div class="msgs">${bubbles}</div>` : empty("people", "Noch keine Nachrichten", "Schreib etwas an alle im Haushalt, z. B. „Bin um 18 Uhr zuhause“ oder „Bitte Brot mitnehmen“."))
+    + form + `<div class="caption">${sync && !S.sync ? "Nachrichten erreichen die anderen erst, wenn ihr unter „Haushalt“ verbunden seid." : "Nachrichten gehen an alle im Haushalt und erscheinen dort, sobald die App offen ist."}</div>`;
+  return { title: "Nachrichten", body };
+}
+
+SHEETS.todoEdit = sh => {
+  const d = sh.draft;
+  const names = [...new Set(S.members.map(m => m.name).filter(Boolean))];
+  if (d.assignee && !names.includes(d.assignee)) names.push(d.assignee);
+  return sheetFrame({ title: "Aufgabe", left: cancelBtn(), right: doneBtn("todoSave", "Sichern"), cls: "short", body: `
+    ${group("", `<div class="cell"><label class="lbl" for="td-text">Aufgabe</label><input id="td-text" value="${esc(d.text)}" data-bind="draft.text"></div>
+      <div class="cell"><label class="lbl" for="td-who">Für</label><select id="td-who" data-bind="draft.assignee"><option value="">alle</option>${names.map(n => `<option value="${esc(n)}" ${d.assignee === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
+      <div class="cell"><label class="lbl" for="td-due">Bis</label><input id="td-due" type="date" value="${esc(d.due)}" data-bind="draft.due"></div>
+      <div class="cell"><label class="lbl" for="td-note">Notiz</label><input id="td-note" value="${esc(d.note)}" data-bind="draft.note" placeholder="optional"></div>`)}
+    ${d.createdBy ? `<div class="group-f" style="margin-top:8px">Erstellt von ${esc(d.createdBy)}</div>` : ""}
+    ${group("", `<button class="cell destructive" data-act="todoDelete" data-id="${sh.id}" data-close="1">Aufgabe löschen</button>`)}` });
+};
+
+const TODO_A = {
+  todoSeg(d) { UI.todoSeg = d.s; render(); if (d.s === "msgs") scrollMsgs(); },
+  todoToggle(d) {
+    const t = todos().find(x => x.id === d.id); if (!t) return;
+    t.done = !t.done; t.doneBy = t.done ? myName() : null; t.doneAt = t.done ? Date.now() : null; t.updatedAt = Date.now();
+    log("To-do", `„${t.text}“ ${t.done ? "erledigt" : "wieder offen"}`); save(); render();
+  },
+  todoEdit(d) {
+    const t = todos().find(x => x.id === d.id); if (!t) return;
+    UI.sheets.push({ v: "todoEdit", id: t.id, draft: { text: t.text, assignee: t.assignee || "", due: t.due || "", note: t.note || "", createdBy: t.createdBy || "" } }); render();
+  },
+  todoSave() {
+    const sh = topSheet(), d = sh.draft, t = todos().find(x => x.id === sh.id);
+    if (!t) { UI.sheets.pop(); render(); return; }
+    if (!d.text.trim()) { toast("Bitte einen Text eingeben.", true); return; }
+    Object.assign(t, { text: d.text.trim(), assignee: d.assignee, due: d.due, note: d.note.trim(), updatedBy: myName(), updatedAt: Date.now() });
+    log("To-do", `„${t.text}“ geändert${t.assignee ? ` (für ${t.assignee})` : ""}`); save(); UI.sheets.pop(); render();
+  },
+  todoDelete(d) {
+    const t = todos().find(x => x.id === d.id); if (!t) return;
+    S.todos = todos().filter(x => x.id !== d.id);
+    log("To-do", `„${t.text}“ gelöscht`); save();
+    if (d.close) UI.sheets.pop();
+    render(); toast(`„${t.text}“ gelöscht.`);
+  },
+  todoDoneToggle() { UI.todoDoneOpen = !UI.todoDoneOpen; render(); },
+  todoClearDone() {
+    const n = todos().filter(t => t.done).length;
+    actions(`${n} erledigte Aufgabe${n === 1 ? "" : "n"} für alle löschen?`, [{ label: "Löschen", red: true, run: () => { S.todos = todos().filter(t => !t.done); log("To-do", `${n} erledigte Aufgaben gelöscht`); save(); } }]);
+  },
+  todoShare() {
+    const open = todos().filter(t => !t.done);
+    if (!open.length) { toast("Keine offenen Aufgaben zum Teilen."); return; }
+    const text = `To-do (${S.household})\n` + open.map(t => `☐ ${t.text}${t.assignee ? ` – ${t.assignee}` : ""}${t.due ? ` – bis ${relDay(fromIso(t.due))}` : ""}`).join("\n");
+    if (PWA) shareOut({ title: "To-do", text });
+    else { UI.sheets.push({ v: "export", title: "Aufgaben teilen", hint: "In der App öffnet sich das iOS-Teilen-Menü (WhatsApp, SMS, Mail …). Hier kannst du den Text kopieren.", text }); render(); }
+  },
+  msgDelete(d) {
+    actions("Nachricht für alle löschen?", [{ label: "Löschen", red: true, run: () => { S.messages = msgs().filter(m => m.id !== d.id); save(); } }]);
+  },
+};
+const TODO_SUB = {
+  todoAdd(form) {
+    const inp = form.querySelector("input"), t = inp.value.trim(); if (!t) return;
+    todos().push({ id: uid(), text: t, done: false, doneBy: null, doneAt: null, assignee: "", due: "", note: "", createdBy: myName(), at: Date.now(), updatedAt: Date.now() });
+    log("To-do", `„${t}“ hinzugefügt`); save(); inp.value = ""; render(); $("#todo-add")?.focus();
+  },
+  msgSend(form) {
+    const inp = form.querySelector("input"), t = inp.value.trim(); if (!t) return;
+    msgs().push({ id: uid(), text: t.slice(0, 2000), author: myName(), authorId: S.device, at: Date.now() });
+    if (S.messages.length > 300) S.messages = S.messages.sort((a, b) => a.at - b.at).slice(-300);
+    markMsgsSeen(); save(); inp.value = ""; render(); scrollMsgs(); $("#msg-in")?.focus();
+  },
+};
+/* Neue Nachricht von jemand anderem: kurz Bescheid geben */
+function notifyNewMessages(before) {
+  const fresh = msgs().filter(m => !before.has(m.id) && m.authorId !== S.device && m.at > msgSeen);
+  if (!fresh.length) return;
+  if (UI.tab === "todo" && UI.todoSeg === "msgs" && !UI.sheets.length) { markMsgsSeen(); setTimeout(scrollMsgs, 0); return; }
+  const m = fresh[fresh.length - 1];
+  toast(`${m.author || "Jemand"}: ${m.text.length > 70 ? m.text.slice(0, 70) + " …" : m.text}`);
 }
 /* ================= Navigation, Meldungen ================= */
 let toastTimer = null;
@@ -3518,6 +3674,8 @@ const SUB = {
   fInclude(form) { const v = form.querySelector("input").value.trim(); if (v) { topSheet().draft.include.push(v); render(); } },
   fExclude(form) { const v = form.querySelector("input").value.trim(); if (v) { topSheet().draft.exclude.push(v); render(); } },
 };
+
+Object.assign(A, TODO_A); Object.assign(SUB, TODO_SUB);
 
 /* ================= Ereignisse ================= */
 function bindEvents() {
