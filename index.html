@@ -158,6 +158,8 @@ html.pwa-root, body.pwa { background: var(--bg); overscroll-behavior: none; }
 .tab-badge { position: absolute; top: 0; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px; background: var(--red); color: #fff; font: 600 11px/17px -apple-system, system-ui, sans-serif; font-style: normal; text-align: center; }
 .side-item { position: relative; }
 .side-item .tab-badge { position: static; margin-left: auto; }
+.todo-opt { display: flex; align-items: center; gap: 8px; background: var(--fill); border-radius: 10px; padding: 6px 10px; min-width: 0; font-size: 15px; color: var(--label-2); }
+.todo-opt select, .todo-opt input { flex: 1; min-width: 0; background: transparent; border: 0; color: var(--label); font: inherit; padding: 2px 0; }
 .msgs { display: flex; flex-direction: column; gap: 6px; }
 .msg { align-self: flex-start; max-width: 80%; display: flex; flex-direction: column; gap: 2px; }
 .msg.mine { align-self: flex-end; align-items: flex-end; }
@@ -2934,7 +2936,9 @@ async function runAi(sh) {
 /* ================= To-do und Nachrichten im Haushalt ================= */
 const todos = () => S.todos || (S.todos = []);
 const msgs = () => S.messages || (S.messages = []);
-UI.todoSeg = "tasks"; UI.todoDoneOpen = false;
+UI.todoSeg = "tasks"; UI.todoDoneOpen = false; UI.todoNew = { assignee: "", due: "" };
+const dueTxt = d => { const r = relDay(fromIso(d)); return /^(Heute|Morgen|Übermorgen|Gestern)$/.test(r) ? r.toLowerCase() : "am " + r; };
+const memberNames = () => [...new Set(S.members.map(m => m.name).filter(Boolean))];
 let msgSeen = 0;
 try { msgSeen = +localStorage.getItem("rezeptbuch-msg-seen") || 0; } catch (e) { /* egal */ }
 function markMsgsSeen() {
@@ -2968,8 +2972,12 @@ function todoScreen() {
   const list = todos();
   const open = list.filter(t => !t.done).sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999") || a.at - b.at);
   const done = list.filter(t => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
-  const add = `<form class="row" data-submit="todoAdd" style="gap:8px"><div class="search grow">${ic("plus")}<input id="todo-add" placeholder="z. B. Müll rausbringen" autocomplete="off" aria-label="Neue Aufgabe"></div><button class="btn prom" type="submit">Hinzufügen</button></form>`;
-  const body = picker + add + (!list.length
+  const nw = UI.todoNew, names = memberNames();
+  const add = `<form class="stack s6" data-submit="todoAdd"><div class="row" style="gap:8px"><div class="search grow">${ic("plus")}<input id="todo-add" placeholder="z. B. Müll rausbringen" autocomplete="off" aria-label="Neue Aufgabe"></div><button class="btn prom" type="submit">Hinzufügen</button></div>
+    <div class="row todo-opts" style="gap:8px"><label class="todo-opt grow"><span>Für</span><select id="todo-who" data-change="todoNewWho" aria-label="Für wen"><option value="">alle</option>${names.map(n => `<option value="${esc(n)}" ${nw.assignee === n ? "selected" : ""}>${esc(n === myName() ? n + " (ich)" : n)}</option>`).join("")}</select></label>
+    <label class="todo-opt grow"><span>Fällig</span><input id="todo-due" type="date" value="${esc(nw.due)}" data-change="todoNewDue" aria-label="Fällig am"></label></div></form>`;
+  const nameHint = myName() === "Ich" ? `<div class="caption">Tipp: Trag unter „Haushalt“ → „Dein Name“ deinen Namen ein, damit dir andere Aufgaben zuteilen können.</div>` : "";
+  const body = picker + pushCard() + add + nameHint + (!list.length
     ? empty("list", "Keine Aufgaben", "Trag oben ein, was im Haushalt zu tun ist. Alle Mitglieder sehen die Liste und können abhaken. Tippe auf eine Aufgabe, um sie jemandem zuzuteilen oder ein Datum zu setzen.")
     : (open.length ? `<div class="list">${open.map(todoRow).join("")}</div>` : `<div class="sub">Alles erledigt.</div>`) +
       (done.length ? `<div class="group" style="margin-top:0"><button class="group-h row" style="gap:6px;text-align:left" data-act="todoDoneToggle" aria-expanded="${UI.todoDoneOpen}">${ic(UI.todoDoneOpen ? "chevD" : "chevR", "")}Erledigt (${done.length})</button>
@@ -2989,7 +2997,7 @@ function messagesScreen(picker) {
   }).join("");
   const form = `<form class="row" data-submit="msgSend" style="gap:8px"><div class="search grow">${ic("pencil")}<input id="msg-in" placeholder="Nachricht an den Haushalt" autocomplete="off" enterkeyhint="send" aria-label="Nachricht"></div><button class="btn prom" type="submit">Senden</button></form>`;
   const sync = typeof SYNC_ON !== "undefined" && SYNC_ON;
-  const body = picker + (list.length ? `<div class="msgs">${bubbles}</div>` : empty("people", "Noch keine Nachrichten", "Schreib etwas an alle im Haushalt, z. B. „Bin um 18 Uhr zuhause“ oder „Bitte Brot mitnehmen“."))
+  const body = picker + pushCard() + (list.length ? `<div class="msgs">${bubbles}</div>` : empty("people", "Noch keine Nachrichten", "Schreib etwas an alle im Haushalt, z. B. „Bin um 18 Uhr zuhause“ oder „Bitte Brot mitnehmen“."))
     + form + `<div class="caption">${sync && !S.sync ? "Nachrichten erreichen die anderen erst, wenn ihr unter „Haushalt“ verbunden seid." : "Nachrichten gehen an alle im Haushalt und erscheinen dort, sobald die App offen ist."}</div>`;
   return { title: "Nachrichten", body };
 }
@@ -3022,7 +3030,9 @@ const TODO_A = {
     const sh = topSheet(), d = sh.draft, t = todos().find(x => x.id === sh.id);
     if (!t) { UI.sheets.pop(); render(); return; }
     if (!d.text.trim()) { toast("Bitte einen Text eingeben.", true); return; }
+    const newWho = d.assignee && d.assignee !== t.assignee && d.assignee !== myName();
     Object.assign(t, { text: d.text.trim(), assignee: d.assignee, due: d.due, note: d.note.trim(), updatedBy: myName(), updatedAt: Date.now() });
+    if (newWho) pushSend({ to_name: t.assignee, title: "Aufgabe für dich", body: `${t.text}${t.due ? ` – fällig ${dueTxt(t.due)}` : ""} (von ${myName()})`, tag: "todo-" + t.id, open: "tasks" });
     log("To-do", `„${t.text}“ geändert${t.assignee ? ` (für ${t.assignee})` : ""}`); save(); UI.sheets.pop(); render();
   },
   todoDelete(d) {
@@ -3051,15 +3061,24 @@ const TODO_A = {
 const TODO_SUB = {
   todoAdd(form) {
     const inp = form.querySelector("input"), t = inp.value.trim(); if (!t) return;
-    todos().push({ id: uid(), text: t, done: false, doneBy: null, doneAt: null, assignee: "", due: "", note: "", createdBy: myName(), at: Date.now(), updatedAt: Date.now() });
-    log("To-do", `„${t}“ hinzugefügt`); save(); inp.value = ""; render(); $("#todo-add")?.focus();
+    const { assignee, due } = UI.todoNew;
+    todos().push({ id: uid(), text: t, done: false, doneBy: null, doneAt: null, assignee, due, note: "", createdBy: myName(), at: Date.now(), updatedAt: Date.now() });
+    log("To-do", `„${t}“ hinzugefügt${assignee ? ` (für ${assignee})` : ""}`); save(); inp.value = ""; render(); $("#todo-add")?.focus();
+    const when = due ? ` – fällig ${dueTxt(due)}` : "";
+    if (assignee && assignee !== myName()) pushSend({ to_name: assignee, title: "Neue Aufgabe für dich", body: `${t}${when} (von ${myName()})`, tag: "todo", open: "tasks" });
+    else if (!assignee) pushSend({ title: "Neue Aufgabe", body: `${t}${when} (von ${myName()})`, tag: "todo", open: "tasks" });
   },
   msgSend(form) {
     const inp = form.querySelector("input"), t = inp.value.trim(); if (!t) return;
     msgs().push({ id: uid(), text: t.slice(0, 2000), author: myName(), authorId: S.device, at: Date.now() });
     if (S.messages.length > 300) S.messages = S.messages.sort((a, b) => a.at - b.at).slice(-300);
     markMsgsSeen(); save(); inp.value = ""; render(); scrollMsgs(); $("#msg-in")?.focus();
+    pushSend({ title: myName(), body: t.slice(0, 240), tag: "msg", open: "msgs" });
   },
+};
+const TODO_CH = {
+  todoNewWho(_, el) { UI.todoNew.assignee = el.value; },
+  todoNewDue(_, el) { UI.todoNew.due = el.value; },
 };
 /* Neue Nachricht von jemand anderem: kurz Bescheid geben */
 function notifyNewMessages(before) {
@@ -3068,6 +3087,90 @@ function notifyNewMessages(before) {
   if (UI.tab === "todo" && UI.todoSeg === "msgs" && !UI.sheets.length) { markMsgsSeen(); setTimeout(scrollMsgs, 0); return; }
   const m = fresh[fresh.length - 1];
   toast(`${m.author || "Jemand"}: ${m.text.length > 70 ? m.text.slice(0, 70) + " …" : m.text}`);
+}
+/* ================= Mitteilungen (Web Push, nur Web-App) ================= */
+const PUSH_OK = PWA && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isStandalone = () => !!(navigator.standalone || matchMedia("(display-mode: standalone)").matches);
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+UI.pushBusy = false;
+function pushState() {
+  if (!PWA || typeof SYNC_ON === "undefined" || !SYNC_ON) return "unsupported";
+  if (isIOS() && !isStandalone()) return "needInstall";
+  if (!PUSH_OK) return "unsupported";
+  if (Notification.permission === "denied") return "denied";
+  let on = false; try { on = !!localStorage.getItem("rezeptbuch-push"); } catch (e) { /* egal */ }
+  return on && Notification.permission === "granted" ? "on" : "off";
+}
+async function notifyFn(body) {
+  const token = await sbToken();
+  const r = await withTimeout(fetch(SB_CONF.url + "/functions/v1/notify", { method: "POST", headers: { "Content-Type": "application/json", apikey: SB_CONF.key, Authorization: "Bearer " + token }, body: JSON.stringify(body) }), 20000);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "Fehler " + r.status);
+  return j;
+}
+const b64u = s => { const raw = atob((s + "=".repeat((4 - s.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(raw, c => c.charCodeAt(0)); };
+async function pushSubscribe() {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const { key } = await notifyFn({ action: "key" });
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) });
+  }
+  await notifyFn({ action: "subscribe", household_id: S.sync.hid, subscription: sub.toJSON(), member_id: S.device, member_name: myName() });
+  try { localStorage.setItem("rezeptbuch-push", sub.endpoint); } catch (e) { /* egal */ }
+}
+async function pushEnable() {
+  const st = pushState();
+  if (st === "needInstall") { alertBox("Erst zum Home-Bildschirm hinzufügen", "Auf dem iPhone gibt es Mitteilungen nur für Apps auf dem Home-Bildschirm: in Safari auf „Teilen“ und dann „Zum Home-Bildschirm“ tippen, Rezeptbuch dort öffnen und hier noch einmal einschalten.", [{ label: "Verstanden", style: "bold" }]); return; }
+  if (st === "unsupported") { toast("Dieses Gerät unterstützt keine Mitteilungen für Web-Apps (iPhone: ab iOS 16.4).", true); return; }
+  if (!S.sync) { toast("Verbinde zuerst den Haushalt unter „Haushalt“ – Mitteilungen kommen von den anderen Mitgliedern.", true); return; }
+  // Die Erlaubnis muss direkt beim Tippen abgefragt werden (iPhone)
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") { toast("Mitteilungen wurden nicht erlaubt. Einschalten geht in den iPhone-Einstellungen unter „Mitteilungen“ → Rezeptbuch.", true); render(); return; }
+  UI.pushBusy = true; render();
+  try { await pushSubscribe(); toast("Mitteilungen sind an."); }
+  catch (e) { toast("Mitteilungen konnten nicht eingeschaltet werden: " + (e.message || e), true); }
+  UI.pushBusy = false; render();
+}
+async function pushDisable() {
+  try {
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+    if (sub) { if (S.sync) await notifyFn({ action: "unsubscribe", household_id: S.sync.hid, endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+  } catch (e) { /* egal */ }
+  try { localStorage.removeItem("rezeptbuch-push"); } catch (e) { /* egal */ }
+  toast("Mitteilungen sind aus."); render();
+}
+/* An die anderen im Haushalt melden (läuft im Hintergrund, Fehler stören nicht) */
+function pushSend(msg) {
+  if (!PWA || typeof SYNC_ON === "undefined" || !SYNC_ON || !S.sync) return;
+  notifyFn({ action: "send", household_id: S.sync.hid, ...msg }).catch(() => {});
+}
+function pushCard() {
+  const st = pushState();
+  if (st === "unsupported") return "";
+  if (st === "on") return `<div class="caption row" style="gap:6px">${ic("bell")}<span class="grow">Mitteilungen auf diesem Gerät sind an.</span><button class="btn small" data-act="pushOff">Ausschalten</button></div>`;
+  const text = st === "denied" ? "Mitteilungen sind in den iPhone-Einstellungen ausgeschaltet (Einstellungen → Mitteilungen → Rezeptbuch)."
+    : "Bekomm eine Mitteilung bei neuen Nachrichten, wenn dir jemand eine Aufgabe zuteilt und morgens, wenn eine Aufgabe fällig ist.";
+  return `<div class="card tint-purple row top" style="padding:12px;gap:10px">${ic("bell")}<div class="grow stack s6"><span>${esc(text)}</span>
+    ${st === "denied" ? "" : `<div><button class="btn small prom" data-act="pushOn" ${UI.pushBusy ? "disabled" : ""}>${UI.pushBusy ? "Wird eingeschaltet …" : "Mitteilungen einschalten"}</button></div>`}</div></div>`;
+}
+/* Aus einer Mitteilung geöffnet: gleich zur richtigen Stelle */
+function openFromPush(o) {
+  if (!o) return;
+  UI.tab = "todo"; UI.stacks.todo = []; UI.sheets = []; UI.dialog = null;
+  UI.todoSeg = o === "msgs" ? "msgs" : "tasks";
+  render(); if (o === "msgs") scrollMsgs();
+}
+const PUSH_A = {
+  pushOn() { pushEnable(); },
+  pushOff() { pushDisable(); },
+};
+if (PWA && "serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.open) openFromPush(e.data.open); });
+  const o = new URLSearchParams(location.search).get("open");
+  if (o) setTimeout(() => { openFromPush(o); history.replaceState(null, "", location.pathname); }, 300);
+  // Anmeldung beim Start auffrischen (z. B. neuer Name)
+  setTimeout(() => { if (pushState() === "on" && S.sync) pushSubscribe().catch(() => {}); }, 6000);
 }
 /* ================= Navigation, Meldungen ================= */
 let toastTimer = null;
@@ -3675,7 +3778,7 @@ const SUB = {
   fExclude(form) { const v = form.querySelector("input").value.trim(); if (v) { topSheet().draft.exclude.push(v); render(); } },
 };
 
-Object.assign(A, TODO_A); Object.assign(SUB, TODO_SUB);
+Object.assign(A, TODO_A, PUSH_A); Object.assign(SUB, TODO_SUB); Object.assign(CH, TODO_CH);
 
 /* ================= Ereignisse ================= */
 function bindEvents() {

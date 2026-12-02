@@ -152,6 +152,10 @@ create table if not exists public.push_config (
 alter table public.push_config enable row level security;
 revoke all on public.push_config from anon, authenticated;
 
+-- Der Server (Funktion „notify“) braucht Lese- und Schreibrechte
+grant select, insert, update, delete on public.push_subs, public.push_config to service_role;
+grant select on public.members, public.items to service_role;
+
 -- Jeden Morgen (7 Uhr Winterzeit / 8 Uhr Sommerzeit) fällige Aufgaben melden
 create extension if not exists pg_cron;
 create extension if not exists pg_net with schema extensions;

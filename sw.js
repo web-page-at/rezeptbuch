@@ -1,5 +1,5 @@
 /* Rezeptbuch – Offline-Speicher der Web-App */
-const VERSION = "1.6.1";
+const VERSION = "1.7.0";
 const APP = "rezeptbuch-app-" + VERSION;
 const CDN = "rezeptbuch-cdn-v1"; // Texterkennung (Tesseract) bleibt über Updates hinweg gespeichert
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"];
@@ -41,4 +41,22 @@ self.addEventListener("fetch", e => {
       return res;
     }))));
   }
+});
+
+/* Mitteilungen (Web Push) */
+self.addEventListener("push", e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (x) { d = { body: e.data ? e.data.text() : "" }; }
+  e.waitUntil(self.registration.showNotification(d.title || "Rezeptbuch", {
+    body: d.body || "", tag: d.tag || undefined, icon: "icons/icon-192.png", badge: "icons/icon-192.png", data: { open: d.open || "" },
+  }));
+});
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const open = (e.notification.data && e.notification.data.open) || "";
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
+    const c = list.find(x => x.url.startsWith(self.registration.scope));
+    if (c) { c.postMessage({ open }); return c.focus(); }
+    return self.clients.openWindow(open ? "./?open=" + open : "./");
+  }));
 });
