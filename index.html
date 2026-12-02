@@ -1876,6 +1876,7 @@ function render() {
   } else {
     const top = stack[stack.length - 1];
     const scr = top ? routeScreen(top, stack.length > 1 ? routeTitle(stack[stack.length - 2]) : (UI.tab === "home" ? "Start" : rootTitle(UI.tab))) : rootScreen(UI.tab);
+    if (!top && UI.tab !== "home") scr.left = `<button class="navbtn back" data-act="tab" data-tab="home">${ic("chevL")}<span>Start</span></button>` + (scr.left || "");
     content = column(scr, UI.tab + "-" + stack.length + (top ? top.v : ""));
   }
   const now = new Date();
