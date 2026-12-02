@@ -3118,6 +3118,8 @@ async function pushSubscribe() {
   }
   await notifyFn({ action: "subscribe", household_id: S.sync.hid, subscription: sub.toJSON(), member_id: S.device, member_name: myName() });
   try { localStorage.setItem("rezeptbuch-push", sub.endpoint); } catch (e) { /* egal */ }
+  // den anderen zeigen, dass dieses Gerät Mitteilungen bekommt
+  const m = me(); if (m && !m.push) { m.push = true; save(); render(); }
 }
 async function pushEnable() {
   const st = pushState();
@@ -3138,6 +3140,7 @@ async function pushDisable() {
     if (sub) { if (S.sync) await notifyFn({ action: "unsubscribe", household_id: S.sync.hid, endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
   } catch (e) { /* egal */ }
   try { localStorage.removeItem("rezeptbuch-push"); } catch (e) { /* egal */ }
+  const m = me(); if (m && m.push) { m.push = false; save(); }
   toast("Mitteilungen sind aus."); render();
 }
 /* An die anderen im Haushalt melden (läuft im Hintergrund, Fehler stören nicht) */
@@ -3148,7 +3151,11 @@ function pushSend(msg) {
 function pushCard() {
   const st = pushState();
   if (st === "unsupported") return "";
-  if (st === "on") return `<div class="caption row" style="gap:6px">${ic("bell")}<span class="grow">Mitteilungen auf diesem Gerät sind an.</span><button class="btn small" data-act="pushOff">Ausschalten</button></div>`;
+  const others = S.members.filter(m => m.id !== S.device && m.name);
+  const off = others.filter(m => !m.push).map(m => m.name), onN = others.filter(m => m.push).map(m => m.name);
+  const who = !S.sync ? "" : off.length ? ` ${off.join(", ")} ${off.length > 1 ? "haben" : "hat"} sie noch nicht eingeschaltet und ${off.length > 1 ? "sehen" : "sieht"} Neues erst beim Öffnen der App.` : onN.length ? ` Auch ${onN.join(", ")} ${onN.length > 1 ? "bekommen" : "bekommt"} Mitteilungen.` : "";
+  if (st === "on") return `<div class="card row top" style="padding:10px 12px;gap:10px">${ic("bell")}<div class="grow stack s6"><span class="caption">Mitteilungen auf diesem Gerät sind an – du bekommst eine, wenn jemand anderer schreibt oder dir etwas zuteilt.${esc(who)}</span>
+    <div class="row" style="gap:8px"><button class="btn small" data-act="pushTest">Test-Mitteilung</button><button class="btn small" data-act="pushOff">Ausschalten</button></div></div></div>`;
   const text = st === "denied" ? "Mitteilungen sind in den iPhone-Einstellungen ausgeschaltet (Einstellungen → Mitteilungen → Rezeptbuch)."
     : "Bekomm eine Mitteilung bei neuen Nachrichten, wenn dir jemand eine Aufgabe zuteilt und morgens, wenn eine Aufgabe fällig ist.";
   return `<div class="card tint-purple row top" style="padding:12px;gap:10px">${ic("bell")}<div class="grow stack s6"><span>${esc(text)}</span>
@@ -3164,6 +3171,10 @@ function openFromPush(o) {
 const PUSH_A = {
   pushOn() { pushEnable(); },
   pushOff() { pushDisable(); },
+  pushTest() {
+    navigator.serviceWorker.ready.then(reg => reg.showNotification("Rezeptbuch", { body: "So sieht eine Mitteilung aus. Nachrichten von den anderen im Haushalt kommen genauso.", icon: "icons/icon-192.png", tag: "test" }))
+      .then(() => toast("Test-Mitteilung gesendet – schau oben oder in der Mitteilungszentrale."), () => toast("Test-Mitteilung ging nicht. Sind Mitteilungen erlaubt?", true));
+  },
 };
 if (PWA && "serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.open) openFromPush(e.data.open); });
