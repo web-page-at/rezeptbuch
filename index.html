@@ -305,7 +305,9 @@ html.pwa-root, body.pwa { background: var(--bg); overscroll-behavior: none; }
 .rlist .cell[aria-current="true"] { background: var(--accent-soft); }
 
 /* Detail */
-.hero { aspect-ratio: 16 / 9; max-height: 320px; border-radius: 20px; overflow: hidden; max-width: 100%; }
+.hero-edit { position: absolute; right: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font-size: 14px; font-weight: 600; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.hero .hero-edit svg { width: 17px; height: 17px; flex: none; }
+.hero { position: relative; aspect-ratio: 16 / 9; max-height: 320px; border-radius: 20px; overflow: hidden; max-width: 100%; }
 .hero svg { width: 100%; height: 100%; display: block; }
 .ingrow { display: grid; grid-template-columns: 92px 1fr; column-gap: 8px; row-gap: 3px; padding: 7px 0; text-align: left; width: 100%; align-items: baseline; border-radius: 8px; }
 .ingrow .q { font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -533,6 +535,7 @@ html.pwa-root, body.pwa { background: var(--bg); overscroll-behavior: none; }
   </div>
 </div>
 <input type="file" id="file-photo" accept="image/*" multiple hidden>
+<input type="file" id="file-dish" accept="image/*" hidden>
 <input type="file" id="file-camera" accept="image/*" capture="environment" hidden>
 <script>
 /* Öffentliche Zugangsdaten des Supabase-Projekts (dafür gedacht, in der App zu stehen; Schutz über Zugriffsrichtlinien) */
@@ -1919,7 +1922,7 @@ function detailScreen(rt) {
   const hints = allergenHints(r);
   const notices = advanceNotices(r.steps);
   const header = `<div class="stack">
-      <div class="hero">${r.photo && r.photo.startsWith("data:") ? `<img src="${r.photo}" alt="Foto von ${esc(r.title)}" style="width:100%;height:100%;object-fit:cover">` : art(r.art, r.title)}</div>
+      <div class="hero">${r.photo && r.photo.startsWith("data:") ? `<img src="${r.photo}" alt="Foto von ${esc(r.title)}" style="width:100%;height:100%;object-fit:cover">` : art(r.art, r.title)}${r.sample ? "" : `<button class="hero-edit" data-act="photoMenu" data-id="${r.id}" aria-label="Rezeptfoto ändern">${ic("photo")}${r.photo ? "Foto ändern" : "Foto hinzufügen"}</button>`}</div>
       <div class="row wrap" style="gap:8px">${r.sample ? sampleBadge() : ""}${r.archived ? chip("Archiviert", "archive") : ""}${r.updatedBy && !r.sample ? chip("Zuletzt geändert von " + r.updatedBy, "people") : ""}</div>
       <h1 class="largetitle">${esc(r.title)}</h1>${r.summary ? `<div class="sub">${esc(r.summary)}</div>` : ""}</div>`;
   const chips = `<div class="chips">${chip("Vorbereitung: " + minutesText(r.prep), "list")}${chip("Kochen: " + minutesText(r.cook), "flame")}${chip("Gesamt: " + minutesText(totalMinutes(r)), "clock")}${chip("Schwierigkeit: " + DIFF[r.difficulty], "bars")}
@@ -3077,6 +3080,7 @@ const A = {
     const r = recipeById(d.id);
     actions(r.title, [
       { label: "Bearbeiten", run: () => UI.sheets.push({ v: "editor", id: r.id, draft: draftFrom(r) }) },
+      { label: r.photo ? "Foto ändern …" : "Foto hinzufügen …", run: () => setTimeout(() => A.photoMenu({ id: r.id }), 0) },
       { label: r.archived ? "Wiederherstellen" : "Archivieren", run: () => { r.archived = !r.archived; touch(r); log("Rezepte", `„${r.title}“ ${r.archived ? "archiviert" : "wiederhergestellt"}`); save(); setTimeout(() => toast(r.archived ? "Archiviert. Du findest das Rezept über „Archiv anzeigen“." : "Wiederhergestellt."), 0); } },
       { label: "Löschen …", red: true, run: () => setTimeout(() => actions("Gelöschte Rezepte lassen sich nicht wiederherstellen. Archivierte Rezepte bleiben erhalten und lassen sich jederzeit zurückholen.", [
         { label: "Endgültig löschen", red: true, run: () => { deleteRecipe(r); Object.keys(UI.stacks).forEach(k => UI.stacks[k] = UI.stacks[k].filter(x => x.id !== r.id)); setTimeout(() => toast(`„${r.title}“ gelöscht.`), 0); } },
@@ -3091,6 +3095,14 @@ const A = {
     toast(`Zutaten für ${n} Portionen auf der Einkaufsliste.${covered ? ` ${covered} davon vermutlich vorrätig – markiert.` : ""}`);
   },
   rate(d) { const r = recipeById(d.id), n = +d.n; r.rating = r.rating === n ? null : n; touch(r); save(); render(); },
+  photoMenu(d) {
+    const r = recipeById(d.id); if (!r) return;
+    const pick = () => { UI.photoFor = r.id; const f = $("#file-dish"); f.value = ""; f.click(); };
+    const items = [{ label: r.photo ? "Neues Foto aufnehmen oder auswählen" : "Foto aufnehmen oder auswählen", run: pick }];
+    if (r.sourceImage && r.photo !== r.sourceImage) items.push({ label: "Gescannte Seite als Foto verwenden", run: () => { r.photo = r.sourceImage; touch(r); save(); toast("Foto gespeichert."); } });
+    if (r.photo) items.push({ label: "Foto entfernen", red: true, run: () => { r.photo = null; touch(r); save(); toast("Foto entfernt."); } });
+    actions("Rezeptfoto", items);
+  },
   showSourceImage(d) { UI.sheets.push({ v: "srcImage", id: d.id }); render(); },
   sugAccept(d) {
     if (d.cap) { const dr = topSheet().draft; const s = dr.suggestions.find(x => x.id === d.sid); dr.suggestions = dr.suggestions.filter(x => x !== s); dr.accepted.push(s); render(); return; }
@@ -3606,6 +3618,14 @@ function bindEvents() {
     sh.sample = false; sh.step = "pages"; render();
   };
   $("#file-photo").addEventListener("change", e => onPhotos(e, false));
+  $("#file-dish").addEventListener("change", async e => {
+    const f = e.target.files && e.target.files[0], r = recipeById(UI.photoFor);
+    if (!f || !r) return;
+    const url = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(f); });
+    const small = url && await downscale(url, 1200, .82);
+    if (!small) { toast("Das Foto konnte nicht gelesen werden.", true); return; }
+    r.photo = small; touch(r); log("Rezepte", `Foto bei „${r.title}“ geändert`); save(); render(); toast("Foto gespeichert.");
+  });
   const cam = $("#file-camera"); if (cam) cam.addEventListener("change", e => onPhotos(e, true));
 }
 
