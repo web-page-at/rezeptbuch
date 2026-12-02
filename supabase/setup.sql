@@ -125,3 +125,40 @@ grant execute on function public.ai_take(uuid, int) to service_role;
 do $$ begin
   alter publication supabase_realtime add table public.items;
 exception when duplicate_object then null; end $$;
+
+-- ===== Mitteilungen (Web Push) =====
+-- Anmeldungen der Geräte für Mitteilungen; nur der Server (Funktion „notify“) greift zu
+create table if not exists public.push_subs (
+  endpoint text primary key,
+  household_id uuid not null references public.households on delete cascade,
+  user_id uuid not null references auth.users on delete cascade,
+  member_id text,
+  member_name text,
+  p256dh text not null,
+  auth text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists push_subs_household on public.push_subs (household_id);
+alter table public.push_subs enable row level security;
+revoke all on public.push_subs from anon, authenticated;
+
+-- Schlüssel für Mitteilungen; erzeugt die Funktion beim ersten Aufruf selbst
+create table if not exists public.push_config (
+  id int primary key default 1 check (id = 1),
+  public_key text not null,
+  private_key text not null,
+  cron_secret text not null default replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '')
+);
+alter table public.push_config enable row level security;
+revoke all on public.push_config from anon, authenticated;
+
+-- Jeden Morgen (7 Uhr Winterzeit / 8 Uhr Sommerzeit) fällige Aufgaben melden
+create extension if not exists pg_cron;
+create extension if not exists pg_net with schema extensions;
+select cron.schedule('rezeptbuch-faellig', '0 6 * * *', $job$
+  select net.http_post(
+    url := 'https://srjszromdesrauutxszm.supabase.co/functions/v1/notify',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron', (select cron_secret from public.push_config where id = 1)),
+    body := '{"action":"due"}'::jsonb
+  );
+$job$);
