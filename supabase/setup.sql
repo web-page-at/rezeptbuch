@@ -184,3 +184,178 @@ select cron.schedule('rezeptbuch-bald-faellig', '*/5 * * * *', $job$
 $job$);
 -- alte Einträge aufräumen
 select cron.schedule('rezeptbuch-aufraeumen', '30 3 * * *', $job$ delete from public.push_sent where at < now() - interval '3 days'; $job$);
+
+-- ===== Konten: Anmelden mit Benutzername und Passwort, Rollen im Haushalt =====
+-- Ein Konto ist eine Person. Jedes Handy (anonyme Anmeldung) wird mit dem Konto verknüpft –
+-- so ist man auf jedem Handy dieselbe Person. Rollen: owner (hat den Haushalt erstellt), admin, member.
+create extension if not exists pgcrypto with schema extensions;
+
+create table if not exists public.accounts (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households on delete cascade,
+  username text not null unique check (username ~ '^[a-z0-9._-]{3,24}$'),
+  name text not null default '',
+  pass_hash text not null,
+  role text not null default 'member' check (role in ('owner', 'admin', 'member')),
+  failed int not null default 0,
+  locked_until timestamptz,
+  created_at timestamptz not null default now()
+);
+alter table public.accounts enable row level security; -- keine Richtlinien: Zugriff nur über die Funktionen unten
+revoke all on public.accounts from anon, authenticated;
+alter table public.members add column if not exists account_id uuid references public.accounts on delete cascade;
+
+-- eigenes Konto im Haushalt (nur intern)
+create or replace function public.acct_me(h uuid) returns public.accounts
+language sql security definer stable set search_path = public as $$
+  select a.* from public.accounts a join public.members m on m.account_id = a.id
+  where m.household_id = h and m.user_id = auth.uid() limit 1;
+$$;
+revoke all on function public.acct_me(uuid) from public, anon, authenticated;
+
+create or replace function public.account_register(h uuid, uname text, pw text, dname text) returns json
+language plpgsql security definer set search_path = public, extensions as $$
+declare a public.accounts; u text := lower(trim(coalesce(uname, ''))); r text := 'member'; first uuid;
+begin
+  if auth.uid() is null then return json_build_object('error', 'Nicht angemeldet'); end if;
+  if not public.is_member(h) then return json_build_object('error', 'Kein Mitglied dieses Haushalts'); end if;
+  if exists (select 1 from members where household_id = h and user_id = auth.uid() and account_id is not null) then
+    return json_build_object('error', 'Auf diesem Handy ist schon ein Konto angemeldet'); end if;
+  if u !~ '^[a-z0-9._-]{3,24}$' then return json_build_object('error', 'Benutzername: 3–24 Zeichen, nur Kleinbuchstaben, Ziffern, Punkt, Minus und Unterstrich'); end if;
+  if length(coalesce(pw, '')) < 6 then return json_build_object('error', 'Das Passwort braucht mindestens 6 Zeichen'); end if;
+  if exists (select 1 from accounts where username = u) then return json_build_object('error', 'Dieser Benutzername ist schon vergeben'); end if;
+  -- Wer den Haushalt erstellt hat (am längsten Mitglied), wird Ersteller:in
+  if not exists (select 1 from accounts where household_id = h and role = 'owner') then
+    select user_id into first from members where household_id = h order by joined_at limit 1;
+    if first = auth.uid() then r := 'owner'; end if;
+  end if;
+  insert into accounts (household_id, username, name, pass_hash, role)
+    values (h, u, left(trim(coalesce(dname, '')), 40), crypt(pw, gen_salt('bf', 10)), r) returning * into a;
+  update members set account_id = a.id where household_id = h and user_id = auth.uid();
+  return json_build_object('id', a.id, 'username', a.username, 'name', a.name, 'role', a.role);
+end $$;
+
+create or replace function public.account_login(uname text, pw text, h uuid default null) returns json
+language plpgsql security definer set search_path = public, extensions as $$
+declare a public.accounts; hh public.households;
+begin
+  if auth.uid() is null then return json_build_object('error', 'Nicht angemeldet'); end if;
+  select * into a from accounts where username = lower(trim(coalesce(uname, '')));
+  if a.id is null then return json_build_object('error', 'Benutzername oder Passwort falsch'); end if;
+  if a.locked_until is not null and a.locked_until > now() then
+    return json_build_object('error', 'Zu viele Fehlversuche – bitte in 15 Minuten noch einmal versuchen'); end if;
+  if a.pass_hash <> crypt(coalesce(pw, ''), a.pass_hash) then
+    update accounts set failed = case when locked_until is not null then 1 else failed + 1 end,
+      locked_until = case when (case when locked_until is not null then 1 else failed + 1 end) >= 5 then now() + interval '15 minutes' end
+      where id = a.id;
+    return json_build_object('error', 'Benutzername oder Passwort falsch');
+  end if;
+  if h is not null and h <> a.household_id then return json_build_object('error', 'Dieses Konto gehört zu einem anderen Haushalt'); end if;
+  update accounts set failed = 0, locked_until = null where id = a.id;
+  insert into members (household_id, user_id, account_id) values (a.household_id, auth.uid(), a.id)
+    on conflict (household_id, user_id) do update set account_id = excluded.account_id;
+  select * into hh from households where id = a.household_id;
+  return json_build_object('id', a.id, 'username', a.username, 'name', a.name, 'role', a.role, 'household_id', hh.id, 'code', hh.invite_code);
+end $$;
+
+create or replace function public.household_accounts(h uuid) returns json
+language plpgsql security definer stable set search_path = public as $$
+begin
+  if not public.is_member(h) then raise exception 'Kein Mitglied'; end if;
+  return json_build_object(
+    'me', (select account_id from members where household_id = h and user_id = auth.uid()),
+    'code', (select invite_code from households where id = h),
+    'accounts', coalesce((select json_agg(json_build_object('id', a.id, 'username', a.username, 'name', a.name, 'role', a.role,
+        'devices', (select count(*) from members m where m.account_id = a.id)) order by a.created_at)
+      from accounts a where a.household_id = h), '[]'::json),
+    'unlinked', (select count(*) from members where household_id = h and account_id is null and user_id <> auth.uid()));
+end $$;
+
+-- Gibt es das Konto noch? (Unterscheidet „entfernt“ von „Anmeldung auf dem Handy verloren“)
+create or replace function public.account_exists(acc uuid) returns boolean
+language sql security definer stable set search_path = public as $$ select exists (select 1 from public.accounts where id = acc); $$;
+
+create or replace function public.account_set_role(acc uuid, r text) returns json
+language plpgsql security definer set search_path = public as $$
+declare t public.accounts; me public.accounts;
+begin
+  select * into t from accounts where id = acc;
+  if t.id is null then return json_build_object('error', 'Konto nicht gefunden'); end if;
+  me := public.acct_me(t.household_id);
+  if me.id is null or me.role <> 'owner' then return json_build_object('error', 'Nur wer den Haushalt erstellt hat, kann Admins festlegen'); end if;
+  if t.role = 'owner' then return json_build_object('error', 'Die Rolle des Erstellers lässt sich nicht ändern'); end if;
+  if r not in ('admin', 'member') then return json_build_object('error', 'Unbekannte Rolle'); end if;
+  update accounts set role = r where id = acc;
+  return json_build_object('ok', true);
+end $$;
+
+create or replace function public.account_remove(acc uuid) returns json
+language plpgsql security definer set search_path = public as $$
+declare t public.accounts; me public.accounts;
+begin
+  select * into t from accounts where id = acc;
+  if t.id is null then return json_build_object('error', 'Konto nicht gefunden'); end if;
+  me := public.acct_me(t.household_id);
+  if me.id is null or me.role not in ('owner', 'admin') then return json_build_object('error', 'Nur Ersteller:in und Admins können Mitglieder entfernen'); end if;
+  if t.id = me.id then return json_build_object('error', 'Dich selbst kannst du hier nicht entfernen'); end if;
+  if t.role = 'owner' then return json_build_object('error', 'Wer den Haushalt erstellt hat, kann nicht entfernt werden'); end if;
+  if t.role = 'admin' and me.role <> 'owner' then return json_build_object('error', 'Admins kann nur der Ersteller entfernen'); end if;
+  delete from push_subs where household_id = t.household_id and user_id in (select user_id from members where account_id = t.id);
+  update items set deleted = true, data = null where household_id = t.household_id and kind = 'member' and id = t.id::text;
+  delete from accounts where id = t.id; -- entfernt auch die Verknüpfung aller Handys dieser Person
+  return json_build_object('ok', true);
+end $$;
+
+-- Handys ohne Konto (alte Anmeldungen) aus dem Haushalt werfen
+create or replace function public.household_remove_unlinked(h uuid) returns json
+language plpgsql security definer set search_path = public as $$
+declare me public.accounts; n int;
+begin
+  me := public.acct_me(h);
+  if me.id is null or me.role not in ('owner', 'admin') then return json_build_object('error', 'Nur Ersteller:in und Admins dürfen das'); end if;
+  delete from push_subs where household_id = h and user_id in (select user_id from members where household_id = h and account_id is null);
+  delete from members where household_id = h and account_id is null and user_id <> auth.uid();
+  get diagnostics n = row_count;
+  return json_build_object('ok', true, 'removed', n);
+end $$;
+
+create or replace function public.household_new_code(h uuid) returns json
+language plpgsql security definer set search_path = public as $$
+declare me public.accounts; c text;
+begin
+  me := public.acct_me(h);
+  if me.id is null or me.role not in ('owner', 'admin') then return json_build_object('error', 'Nur Ersteller:in und Admins dürfen das'); end if;
+  update households set invite_code = upper(substr(md5(gen_random_uuid()::text), 1, 10)) where id = h returning invite_code into c;
+  return json_build_object('code', c);
+end $$;
+
+-- Passwort ändern: das eigene, oder als Ersteller:in/Admin das eines Mitglieds (z. B. vergessen)
+create or replace function public.account_set_password(acc uuid, pw text) returns json
+language plpgsql security definer set search_path = public, extensions as $$
+declare t public.accounts; me public.accounts;
+begin
+  select * into t from accounts where id = acc;
+  if t.id is null then return json_build_object('error', 'Konto nicht gefunden'); end if;
+  me := public.acct_me(t.household_id);
+  if me.id is null then return json_build_object('error', 'Nicht angemeldet'); end if;
+  if me.id <> t.id and not (me.role = 'owner' and t.role <> 'owner') and not (me.role = 'admin' and t.role = 'member') then
+    return json_build_object('error', 'Das darfst du nicht'); end if;
+  if length(coalesce(pw, '')) < 6 then return json_build_object('error', 'Das Passwort braucht mindestens 6 Zeichen'); end if;
+  update accounts set pass_hash = crypt(pw, gen_salt('bf', 10)), failed = 0, locked_until = null where id = acc;
+  return json_build_object('ok', true);
+end $$;
+
+create or replace function public.account_set_name(h uuid, dname text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update accounts set name = left(trim(coalesce(dname, '')), 40) where id = (public.acct_me(h)).id;
+end $$;
+
+do $$ declare f text; begin
+  foreach f in array array['account_register(uuid,text,text,text)', 'account_login(text,text,uuid)', 'household_accounts(uuid)', 'account_exists(uuid)',
+    'account_set_role(uuid,text)', 'account_remove(uuid)', 'household_remove_unlinked(uuid)', 'household_new_code(uuid)',
+    'account_set_password(uuid,text)', 'account_set_name(uuid,text)'] loop
+    execute format('revoke all on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+end $$;
