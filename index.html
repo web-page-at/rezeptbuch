@@ -1015,10 +1015,13 @@ function scaleIngredients(ings, from, to) {
     return s;
   });
 }
+/* Portionen in halben Schritten: 0,5 → „½“, 1,5 → „1½“ */
+function servNum(n) { const v = Math.round((+n || 0) * 2) / 2, w = Math.floor(v); return v % 1 ? (w ? w + "½" : "½") : String(v); }
+const servText = n => servNum(n) + (+n > 1 ? " Portionen" : " Portion");
 function portionText(from, to) {
   if (!from) return "Die Portionenzahl des Rezepts ist unbekannt – Mengen werden nicht angepasst.";
-  if (from === to) return `Originalmengen für ${from} Portionen.`;
-  return `Mengen × ${num(to / from, 2)} (${from} → ${to} Portionen).`;
+  if (from === to) return `Originalmengen für ${servText(from)}.`;
+  return `Mengen × ${num(to / from, 2)} (${servNum(from)} → ${servText(to)}).`;
 }
 
 /* Einheiten umrechnen */
@@ -1767,7 +1770,7 @@ function addRecipeToShopping(r, servings) {
     if (cov) covered++;
     addShopping({ name: s.ing.name, amount: s.amount, unit: s.ing.unit, source: r.title, pantryCovered: cov });
   });
-  log("Einkauf", `Zutaten für „${r.title}“ (${servings} Portionen) übernommen`);
+  log("Einkauf", `Zutaten für „${r.title}“ (${servText(servings)}) übernommen`);
   save();
   return covered;
 }
@@ -1902,7 +1905,7 @@ function updateNavbar(scrollEl) {
 function entryInfo(e, long) {
   if (e.skipped) return "Ausgelassen";
   if (!e.recipeId) return "ohne Rezept";
-  return long ? e.servings + (e.servings === 1 ? " Portion" : " Portionen") : e.servings + " Port.";
+  return long ? servText(e.servings) : servNum(e.servings) + " Port.";
 }
 function entryThumb(e, size) {
   if (e.recipeId) return thumb(recipeById(e.recipeId), size);
@@ -2047,7 +2050,7 @@ function detailScreen(rt) {
     ${r.diets.filter(d => DIETS[d]).sort().map(d => chip(DIETS[d], "leaf", "green")).join("")}${r.categories.map(c => chip(CATS[c][0], CATS[c][1])).join("")}${r.rating ? chip("★".repeat(r.rating), "", "yellow") : ""}</div>`;
   const ingr = `<div class="stack">
       <h2 class="h2">Zutaten</h2>
-      <div class="card stack s6">${r.servings ? `<div class="row"><b class="grow tnum" style="font-size:17px">${servings} Portionen</b>${stepper(servings, "servDec", "servInc", 1, 50, `data-id="${r.id}"`)}</div>` : unc("Portionenzahl unbekannt – im Editor ergänzen, um Mengen umzurechnen.", true)}
+      <div class="card stack s6">${r.servings ? `<div class="row"><b class="grow tnum" style="font-size:17px">${servText(servings)}</b>${stepper(servings, "servDec", "servInc", 0.5, 50, `data-id="${r.id}"`)}</div>` : unc("Portionenzahl unbekannt – im Editor ergänzen, um Mengen umzurechnen.", true)}
       <div class="caption">${esc(portionText(r.servings, servings))}</div></div>
       ${!r.ingredients.length ? `<div class="sub">Keine Zutaten erfasst.</div>` : ""}
       <div>${scaled.map(s => {
@@ -2377,7 +2380,7 @@ const SHEETS = {
     return sheetFrame({ title: "Einplanen", left: cancelBtn(), right: doneBtn("doPlan", "Einplanen"), cls: "short", body: `
       ${group("Rezept", `<div class="cell">${thumb(r, 40)}<span class="grow">${esc(r?.title)}</span></div>`)}
       ${group("Wann", `<div class="cell"><label class="lbl" for="plan-date">Datum</label><input type="date" id="plan-date" value="${sh.date}" data-bind="date" style="text-align:right"></div><div class="cell">${slotPicker(sh.slot, "sheetSlot")}</div>`)}
-      ${group("Portionen", `<div class="cell"><span class="grow tnum">${sh.servings} Portionen</span>${stepper(sh.servings, "sheetServDec", "sheetServInc")}</div>`)}
+      ${group("Portionen", `<div class="cell"><span class="grow tnum">${servText(sh.servings)}</span>${stepper(sh.servings, "sheetServDec", "sheetServInc", 0.5)}</div>`)}
       ${group("Wiederholen", `<div class="cell"><div class="picker grow">${[["none", "Nicht"], ["weekly", "Jede Woche"], ["biweekly", "Alle 2 Wochen"]].map(([k, l]) => `<button data-act="sheetRec" data-rec="${k}" aria-pressed="${sh.rec === k}">${l}</button>`).join("")}</div></div>`, sh.rec !== "none" ? "Wird 8-mal eingeplant. Einzelne Termine lassen sich danach verschieben oder auslassen." : "")}` });
   },
   picker(sh) {
@@ -2387,7 +2390,7 @@ const SHEETS = {
       ${group("Mahlzeit", `<div class="cell">${slotPicker(sh.slot, "sheetSlot")}</div>`)}
       ${group("Ohne Rezept eintragen", `<form class="cell" data-submit="pickText" style="gap:8px"><input id="pick-text" class="grow" maxlength="80" placeholder="z. B. Reste, Pizza bestellen, Essen bei Oma" value="${esc(sh.note || "")}" data-bind="note" autocomplete="off" aria-label="Kurzer Text für diese Mahlzeit"><button class="btn small prom" type="submit">Eintragen</button></form>`, "Für alles, wofür es kein Rezept gibt – erscheint im Planer wie eine Mahlzeit.")}
       <div class="search">${ic("search")}<input id="pick-q" placeholder="Rezepte durchsuchen" value="${esc(sh.q || "")}" data-bind="q" data-rerender="1" autocomplete="off"></div>
-      ${group("Portionen", `<div class="cell"><span class="grow tnum">${sh.servings ? sh.servings + " Portionen" : "Wie im Rezept"}</span>${stepper(sh.servings || 0, "sheetServDec", "sheetServInc", 0)}</div>`)}
+      ${group("Portionen", `<div class="cell"><span class="grow tnum">${sh.servings ? servText(sh.servings) : "Wie im Rezept"}</span>${stepper(sh.servings || 0, "sheetServDec", "sheetServInc", 0)}</div>`)}
       ${group("Rezept wählen", recs.map(r => `<button class="cell" data-act="pickDo" data-id="${r.id}">${thumb(r, 40)}<span class="grow">${esc(r.title)}</span><span class="val" style="font-size:14px">${r.servings ? r.servings + " Port." : ""}</span></button>`).join("") || `<div class="cell sub">Noch keine Rezepte vorhanden.</div>`)}` });
   },
   planText(sh) {
@@ -3752,8 +3755,8 @@ const A = {
     UI.sheets.push({ v: "editor", id: null, draft: draftFrom(blankRecipe()) }); render();
   },
   capture() { UI.sheets.push({ v: "capture", step: "intro", images: [], keep: S.settings.storeSourceImages }); render(); },
-  servDec(d) { const r = recipeById(d.id); UI.servings[d.id] = Math.max(1, servingsOf(r) - 1); render(); },
-  servInc(d) { const r = recipeById(d.id); UI.servings[d.id] = Math.min(50, servingsOf(r) + 1); render(); },
+  servDec(d) { const r = recipeById(d.id); UI.servings[d.id] = Math.max(0.5, servingsOf(r) - 0.5); render(); },
+  servInc(d) { const r = recipeById(d.id); UI.servings[d.id] = Math.min(50, servingsOf(r) + 0.5); render(); },
   convert(d) { const r = recipeById(d.id), ing = r.ingredients.find(i => i.id === d.ing); UI.sheets.push({ v: "conv", id: d.id, ing: d.ing, target: convTargets(ing.unit)[0]?.[0], density: "", confirmed: false }); render(); },
   convTarget(d) { const sh = topSheet(); sh.target = d.u; sh.confirmed = false; render(); },
   convConfirm() { topSheet().confirmed = true; render(); },
@@ -3784,7 +3787,7 @@ const A = {
   shopRecipe(d) {
     const r = recipeById(d.id), n = servingsOf(r);
     const covered = addRecipeToShopping(r, n);
-    toast(`Zutaten für ${n} Portionen auf der Einkaufsliste.${covered ? ` ${covered} davon vermutlich vorrätig – markiert.` : ""}`);
+    toast(`Zutaten für ${servText(n)} auf der Einkaufsliste.${covered ? ` ${covered} davon vermutlich vorrätig – markiert.` : ""}`);
   },
   rate(d) { const r = recipeById(d.id), n = +d.n; r.rating = r.rating === n ? null : n; touch(r); save(); render(); },
   photoMenu(d) {
@@ -3849,8 +3852,8 @@ const A = {
     UI.sheets.pop(); toast(`„${r.title}“ für ${relDay(fromIso(sh.date))} eingeplant.`);
   },
   sheetSlot(d) { topSheet().slot = d.slot; render(); },
-  sheetServDec() { const sh = topSheet(); sh.servings = Math.max(sh.v === "picker" ? 0 : 1, sh.servings - 1); render(); },
-  sheetServInc() { const sh = topSheet(); sh.servings = Math.min(50, (sh.servings || 0) + 1); render(); },
+  sheetServDec() { const sh = topSheet(); sh.servings = Math.max(sh.v === "picker" ? 0 : 0.5, sh.servings - 0.5); render(); },
+  sheetServInc() { const sh = topSheet(); sh.servings = sh.servings ? Math.min(50, sh.servings + 0.5) : 1; render(); },
   sheetRec(d) { topSheet().rec = d.rec; render(); },
   doPlan() {
     const sh = topSheet(); if (!sh.date) { toast("Bitte ein Datum wählen.", true); return; }
@@ -3865,7 +3868,9 @@ const A = {
     ] : []).concat([
       { label: "Rezept öffnen", run: () => { if (recipeById(e.recipeId)) UI.stacks[UI.tab].push({ v: "detail", id: e.recipeId }); else setTimeout(() => toast("Das Rezept ist nicht mehr vorhanden.", true), 0); } },
       { label: "Eine Portion mehr", run: () => { e.servings = Math.min(50, e.servings + 1); save(); } },
-      { label: "Eine Portion weniger", run: () => { e.servings = Math.max(1, e.servings - 1); save(); } },
+      { label: "Eine halbe Portion mehr", run: () => { e.servings = Math.min(50, e.servings + 0.5); save(); } },
+      ...(e.servings > 0.5 ? [{ label: "Eine halbe Portion weniger", run: () => { e.servings = Math.max(0.5, e.servings - 0.5); save(); } }] : []),
+      ...(e.servings > 1 ? [{ label: "Eine Portion weniger", run: () => { e.servings = Math.max(0.5, e.servings - 1); save(); } }] : []),
       { label: "Verschieben …", run: () => UI.sheets.push({ v: "move", id: e.id, mode: "move", date: e.date, slot: e.slot }) },
       { label: "Kopieren …", run: () => UI.sheets.push({ v: "move", id: e.id, mode: "copy", date: iso(addDays(fromIso(e.date), 1)), slot: e.slot }) },
       { label: e.skipped ? "Nicht mehr auslassen" : "Auslassen", run: () => { e.skipped = !e.skipped; log("Planer", `„${e.title}“ am ${shortDay(fromIso(e.date))} ${e.skipped ? "ausgelassen" : "wieder eingeplant"}`); save(); } },
