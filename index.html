@@ -1940,7 +1940,7 @@ function mealHero(e) {
 }
 function homeScreen() {
   const name = myName();
-  const mine = todos().filter(t => !t.done && t.assignee && t.assignee === name).sort((a, b) => dueKey(a).localeCompare(dueKey(b)) || a.at - b.at);
+  const mine = todos().filter(t => !t.done && (!t.assignee || t.assignee === name)).sort((a, b) => dueKey(a).localeCompare(dueKey(b)) || a.at - b.at);
   const openShop = S.shopping.filter(i => !i.removed && !i.checked).length;
   const unread = unreadMsgs();
   const tile = (act, icon, cls, n, label, extra = "") => `<button class="tile" data-act="${act}" ${extra}><span class="ti ${cls}">${ic(icon)}</span><b>${n}</b><span class="l">${label}</span></button>`;
@@ -1958,8 +1958,8 @@ function homeScreen() {
     ${!tEs.length ? `<button class="meal-empty" data-act="pickRecipe" data-date="${iso(today)}" data-slot="">${ic("calplus")}<span>Für heute ist noch nichts geplant</span><span class="link">Essen eintragen</span></button>` : ""}</div>`;
 
   const tasksSec = `<div class="stack s10"><div class="sechead"><h2 class="h2">Deine Aufgaben</h2><button class="link" data-act="homeTasks">Alle</button></div>
-    ${mine.length ? `<div class="list">${mine.slice(0, 6).map(todoRow).join("")}</div>${mine.length > 6 ? `<button class="link" style="text-align:left" data-act="homeTasks">Noch ${mine.length - 6} weitere</button>` : ""}`
-      : `<div class="card row" style="gap:12px">${ic("check")}<span class="sub">${name === "Ich" ? "Trag unter Einstellungen → Haushalt deinen Namen ein – dann siehst du hier, was dir zugeteilt ist." : "Dir ist gerade nichts zugeteilt."}</span></div>`}</div>`;
+    ${mine.length ? `<div class="list">${mine.slice(0, 6).map(t => todoRow(t, true)).join("")}</div>${mine.length > 6 ? `<button class="link" style="text-align:left" data-act="homeTasks">Noch ${mine.length - 6} weitere</button>` : ""}`
+      : `<div class="card row" style="gap:12px">${ic("check")}<span class="sub">${name === "Ich" ? "Trag unter Einstellungen → Haushalt deinen Namen ein – dann siehst du hier, was dir zugeteilt ist." : "Gerade gibt es nichts für dich zu tun."}</span></div>`}</div>`;
 
   const mEs = dayEs(tomorrow);
   const tomorrowSec = `<div class="stack s10"><h2 class="h2">Morgen</h2>
@@ -2777,7 +2777,8 @@ function applyRemote(rows) {
     const key = row.kind + "\u0001" + row.id, kind = SYNC_KINDS[row.kind];
     if (!kind) continue;
     const mine = local.get(key);
-    const dirty = mine && h[key] !== hashOf(mine.data);
+    // Gelöscht auf dem Server, hier aber nie abgeglichen (z. B. nach neuem Anmelden/Beitreten): das ist eine alte Kopie – nicht zurückschicken
+    const dirty = mine && h[key] !== hashOf(mine.data) && !(row.deleted && h[key] === undefined);
     if (dirty) continue; // eigene, noch nicht gesendete Änderung behalten – sie wird gleich gesendet
     const arr = (kind.get() || []).slice();
     const i = arr.findIndex(e => String(e.id) === row.id);
@@ -3043,10 +3044,10 @@ const unreadMsgs = () => msgs().filter(m => m.at > msgSeen && m.authorId !== S.d
 const todoBadge = () => { const n = unreadMsgs(); return n ? `<i class="tab-badge">${n > 9 ? "9+" : n}</i>` : ""; };
 function scrollMsgs() { const sc = $("#app .column:last-child .scroll"); if (sc) sc.scrollTop = sc.scrollHeight; }
 
-function todoRow(t) {
+function todoRow(t, home = false) {
   const over = isOverdue(t);
   const who = n => n === myName() ? "dich" : n;
-  const meta = [t.assignee ? "Für " + who(t.assignee) : "", t.due ? "bis " + relLow(t.due) + (t.dueTime ? ` ${t.dueTime} Uhr` : "") : "",
+  const meta = [t.assignee ? "Für " + who(t.assignee) : home ? "Für alle" : "", t.due ? "bis " + relLow(t.due) + (t.dueTime ? ` ${t.dueTime} Uhr` : "") : "",
     t.done ? (t.doneBy ? "Erledigt von " + (t.doneBy === myName() ? "dir" : t.doneBy) : "") : (t.createdBy && t.createdBy !== myName() ? "von " + t.createdBy : "")].filter(Boolean).join(" · ");
   return `<div class="cell shop-item" style="padding-top:8px;padding-bottom:8px">
     <button class="check ${t.done ? "on" : ""}" data-act="todoToggle" data-id="${t.id}" aria-label="${esc(t.text)} ${t.done ? "wieder öffnen" : "abhaken"}" aria-pressed="${!!t.done}">${ic("check")}</button>
