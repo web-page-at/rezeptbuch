@@ -3252,7 +3252,7 @@ function pushSend(msg) {
 }
 function pushCard() {
   const st = pushState();
-  if (st === "unsupported") return "";
+  if (st === "unsupported" || st === "on" || st === "denied") return ""; // An/aus-Status steht in den Einstellungen
   const others = S.members.filter(m => m.id !== S.device && m.name);
   const off = others.filter(m => !m.push).map(m => m.name), onN = others.filter(m => m.push).map(m => m.name);
   const who = !S.sync ? "" : off.length ? ` ${off.join(", ")} ${off.length > 1 ? "haben" : "hat"} sie noch nicht eingeschaltet und ${off.length > 1 ? "sehen" : "sieht"} Neues erst beim Öffnen der App.` : onN.length ? ` Auch ${onN.join(", ")} ${onN.length > 1 ? "bekommen" : "bekommt"} Mitteilungen.` : "";
