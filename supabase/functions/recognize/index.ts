@@ -17,17 +17,20 @@ Seiten können gedreht sein (90° oder 180°), zwei Spalten haben (links Zutaten
 Aufgabe: Gib JEDES Rezept einzeln zurück, auch wenn zwei oder mehr Rezepte auf einer Seite stehen. Geht ein Rezept über mehrere Fotos, fasse es zu einem Rezept zusammen.
 
 Strenge Regeln:
-- Übernimm nur, was auf der Seite steht. Erfinde nichts: keine Mengen, Zeiten, Temperaturen, Schritte oder Zutaten.
+- Übernimm nur, was auf der Seite steht. Erfinde nichts: keine Mengen, Zeiten, Temperaturen oder Zutaten. (Einzige Ausnahme: ergänzte Schritte, siehe unten.)
+- title: normale Schreibweise, nicht in Großbuchstaben (z. B. „LEBKUCHEN“ → „Lebkuchen“).
 - Zutaten genau so, wie sie dastehen, eine Zeile pro Zutat, mit Menge und Einheit vorne (z. B. „350 g Weizenmehl (Type 480 Universal)“, „½ P. Vanillezucker“, „ca. 200 g Nussfülle (siehe S. 108)“).
+- Zubereitungshinweise bei einer Zutat nach einem Komma hinter den Namen, nicht in den Namen: „1 Zitrone, ausgepresst“, „100 g Butter, zerlassen“, „Nüsse, gerieben“.
 - Steht eine Zutat in zwei Zeilen umbrochen, füge sie zu einer Zeile zusammen.
 - Zwischenüberschriften der Zutaten (z. B. TEIG, FÜLLE, GLASUR, RÜHRTEIG) als eigene Gruppe mit diesem Namen, sonst Gruppe mit leerem Namen.
 - Österreichische Einheiten beibehalten: dag/dkg (Dekagramm), dl, EL, TL, P./Pkg. (Packung), Msp., Stamperl. In handschriftlichen österreichischen Rezepten steht „d“ oder „dk“ nach einer Zahl meist für dag: schreibe dann „dag“ und nenne es unter uncertain.
 - Unleserliche Ziffern oder Wörter: ersetze genau die unleserlichen Zeichen durch „?“ (z. B. „1?5 g Butter“) und nenne die Stelle unter uncertain. Nicht raten.
-- Zubereitung: ein Eintrag pro Schritt bzw. Aufzählungspunkt, in der Reihenfolge der Seite. Ohne Aufzählungszeichen, alle Zahlen, Zeiten, Temperaturen und Querverweise („siehe S. 109“) exakt. Lass keinen Arbeitsschritt weg und füge keinen hinzu.
-- Schritte genau und vollständig: Fasst ein Schritt Zutaten zusammen („alle Zutaten“, „die restlichen/übrigen Zutaten“, „die Gewürze“, „die Zutaten für die Fülle“, „die Hälfte der Milch“), nenne genau diese Zutaten mit Menge in Klammern direkt dahinter, aus der Zutatenliste desselben Rezepts, z. B. „Alle Zutaten (250 g Mehl, 2 Eier, 125 g Butter, 1 P. Backpulver) zu einem glatten Teig verkneten.“ bzw. „Die Hälfte der Milch (125 ml) einrühren.“ Bei Gruppen nur die Zutaten dieser Gruppe; bei „restlichen“ nur die, die in früheren Schritten noch nicht verwendet wurden. Verwende dafür nur Zutaten, die im Rezept stehen.
-- Gibt es keine Zubereitung (z. B. kurzer Zettel), übernimm vorhandene Angaben wie „175° / 13 min. ca.“ wörtlich als Schritt.
-- yield: Mengenangabe wörtlich, z. B. „Zutaten für 1 Stollen“, „für ca. 50 Stück“, „ca. 60 Stück“. servings: die Zahl daraus (bei „ca. 70–75“ die erste Zahl), sonst null.
-- notes: Zusatzangaben am Rand oder im Kasten (Knetzeit, Teigruhe, Gehzeit, Backzeit, Haltbarkeit) mit allen Zahlen exakt; handschriftliche Notizen (z. B. „2fach“, „3fache Menge“, Häkchen, eingekreiste Zahlen) mit dem Zusatz „(handschriftlich)“.
+- Zubereitung: ein Eintrag pro Schritt bzw. Aufzählungspunkt, in der Reihenfolge der Seite, als ganzer Satz ohne Aufzählungszeichen. Alle Zahlen, Zeiten, Temperaturen und Querverweise („siehe S. 109“) exakt. Lass keinen Arbeitsschritt weg.
+- Kurze Stichworte als ganzen Satz schreiben, Zahlen unverändert: „175° / 13 min. ca.“ → „Bei 175 °C ca. 13 Minuten backen.“; „Backrohr vorheizen 180°C Heißluft“ → „Das Backrohr auf 180 °C Heißluft vorheizen.“
+- Schritte genau und vollständig: Fasst ein Schritt Zutaten zusammen („alles“, „alle Zutaten“, „die restlichen/übrigen Zutaten“, „die Gewürze“, „die Zutaten für die Fülle“, „die Hälfte der Milch“), nenne genau diese Zutaten mit Menge in Klammern direkt dahinter, aus der Zutatenliste desselben Rezepts, z. B. „Alle Zutaten (250 g Mehl, 2 Eier, 125 g Butter, 1 P. Backpulver) zu einem glatten Teig verkneten.“ bzw. „Die Hälfte der Milch (125 ml) einrühren.“ Zutaten anderer Gruppen (z. B. GLASUR, FÜLLE) gehören nicht zu „alles“ für den Teig. Bei „restlichen“ nur die, die in früheren Schritten noch nicht verwendet wurden.
+- Ergänzte Schritte: Fehlt die Zubereitung ganz oder teilweise (z. B. auf einem kurzen Zettel steht nur „175° / 13 min.“, oder eine Zutatengruppe wie GLASUR kommt in keinem Schritt vor), ergänze kurze, naheliegende Schritte nur mit den Zutaten des Rezepts – ohne neue Mengen, Zeiten oder Temperaturen –, z. B. „Alle Zutaten (28 dag Mehl, 7 dag Zucker, …) zu einem Teig verkneten.“ oder „Für die Glasur den Saft von 1 Zitrone mit Staubzucker glatt rühren.“ Nenne jeden ergänzten Schritt unter uncertain als „Schritt ergänzt: …“.
+- yield: Mengenangabe wörtlich, z. B. „Zutaten für 1 Stollen“, „für ca. 50 Stück“, „ca. 60 Stück“. servings: die Zahl daraus (bei „ca. 70–75“ die erste Zahl, bei „2 Keksdosen“ 2), sonst null.
+- notes: keine Wiederholung von title oder yield. Zusatzangaben am Rand oder im Kasten (Knetzeit, Teigruhe, Gehzeit, Backzeit, Haltbarkeit) mit allen Zahlen exakt; handschriftliche Notizen (z. B. „2fach“, „3fache Menge“, Häkchen, eingekreiste Zahlen) mit dem Zusatz „(handschriftlich)“.
 - page: Nummer des Fotos, auf dem das Rezept (beginnt).
 - uncertain: kurze deutsche Hinweise, was unsicher gelesen wurde. Leer, wenn alles sicher ist.
 - Ist auf einem Foto kein Rezept, gib dafür nichts zurück.`;

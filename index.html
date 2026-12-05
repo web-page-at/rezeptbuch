@@ -2967,16 +2967,29 @@ function draftFromAi(rec) {
   // handschriftliches „d“ / „dk“ nach einer Zahl ist in österreichischen Rezepten Dekagramm – nur wenn die KI das so gemeldet hat
   const dag = (rec.uncertain || []).some(u => /dag/i.test(u));
   const fixUnit = l => dag ? l.replace(/^((?:ca\.\s*)?[\d½¼¾?,.\/–-]+)\s*dk?\s+/i, "$1 dag ") : l;
-  (rec.groups || []).forEach(g => (g.ingredients || []).forEach(line => { if (String(line).trim()) ingredients.push(parseIngredient(fixUnit(String(line).trim()), (g.name || "").trim())); }));
-  const steps = (rec.steps || []).filter(s => String(s).trim()).map(s => ({ id: uid(), text: String(s).trim(), doneness: null, uncertainty: null }));
-  const d = { title: (rec.title || "").trim() || "Unbenanntes Rezept", servings: Number.isInteger(rec.servings) ? rec.servings : null, prep: null, cook: null, ingredients, steps, warnings: [] };
+  // „1 Zitrone auspressen“ → Zitrone, Notiz „ausgepresst“
+  const PREP = { auspressen: "ausgepresst", reiben: "gerieben", hacken: "gehackt", schmelzen: "geschmolzen", zerlassen: "zerlassen", sieben: "gesiebt", "schälen": "geschält", schneiden: "geschnitten" };
+  const prepFix = g => { const m = g.name.match(/^(.+?)\s+(auspressen|reiben|hacken|schmelzen|zerlassen|sieben|schälen|schneiden)$/i); if (m) { g.name = m[1]; g.note = [PREP[m[2].toLowerCase()], g.note].filter(Boolean).join(", "); } return g; };
+  (rec.groups || []).forEach(g => (g.ingredients || []).forEach(line => { if (String(line).trim()) ingredients.push(prepFix(parseIngredient(fixUnit(String(line).trim()), (g.name || "").trim()))); }));
+  // von der KI ergänzte Schritte (stehen so nicht auf der Seite) kennzeichnen
+  const added = (rec.uncertain || []).map(String).filter(u => /^schritt ergänzt/i.test(u.trim())).map(u => fold(u.replace(/^schritt ergänzt:?\s*/i, "").replace(/[„“"]/g, "")).slice(0, 24));
+  const steps = (rec.steps || []).filter(s => String(s).trim()).map(s => {
+    const text = String(s).trim(), isAdded = added.some(a => a && fold(text).startsWith(a.slice(0, 18)));
+    return { id: uid(), text, doneness: null, uncertainty: isAdded ? "Ergänzt – steht so nicht im Rezept" : null, level: isAdded ? "uncertain" : undefined };
+  });
+  // Titel in GROSSBUCHSTABEN normal schreiben
+  let title = (rec.title || "").trim();
+  if (title.length > 3 && title === title.toUpperCase() && /[A-ZÄÖÜ]/.test(title)) title = title.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (m, p, c) => p + c.toUpperCase());
+  const yNum = String(rec.yield || "").match(/\d+/);
+  const servings = Number.isInteger(rec.servings) && rec.servings > 0 ? rec.servings : yNum ? +yNum[0] : null;
+  const d = { title: title || "Unbenanntes Rezept", servings, prep: null, cook: null, ingredients, steps, warnings: [] };
   const text = [d.title, rec.yield || "", ...ingredients.map(i => i.original), ...steps.map(s => s.text)].join("\n");
   const issues = validateDraft(d, text);
   return {
     ...d, issues, suggestions: classify(d), accepted: [],
     titleFlag: issues.find(i => i.field === "title"), servFlag: issues.find(i => i.field === "servings"),
     lines: ingredients.map(i => i.original), origLines: ingredients.map(i => i.original),
-    yieldText: (rec.yield || "").trim(), notes: (rec.notes || []).map(String).filter(s => s.trim()), aiUncertain: (rec.uncertain || []).map(String).filter(s => s.trim()),
+    yieldText: (rec.yield || "").trim(), notes: (rec.notes || []).map(String).filter(s => s.trim() && fold(s.replace(/\(handschriftlich\)/i, "")).trim() !== fold(rec.yield || "").trim()), aiUncertain: (rec.uncertain || []).map(String).filter(s => s.trim()),
     page: Number.isInteger(rec.page) ? rec.page : 0,
   };
 }
