@@ -193,6 +193,9 @@ html.pwa-root, body.pwa { background: var(--bg); overscroll-behavior: none; }
 .hh-opt.wide { grid-column: span 2; flex-direction: row; align-items: center; gap: 12px; }
 .hh-opt.wide .ico { margin-bottom: 0; flex: none; }
 .cell.dim { opacity: .75; }
+.tpick { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.tpick b { font-weight: 600; color: var(--label-2); }
+.tpick select, .todo-opt .tpick select { flex: none; width: auto; min-width: 0; background: transparent; border: 0; color: var(--label); font: inherit; padding: 2px 0; text-align: center; -webkit-appearance: none; appearance: none; }
 /* Start */
 .page.home { gap: 22px; }
 .home-date { color: var(--label-2); font-size: 15px; font-weight: 500; margin-top: -14px; }
@@ -3026,7 +3029,14 @@ async function runAi(sh) {
 /* ================= To-do und Nachrichten im Haushalt ================= */
 const todos = () => S.todos || (S.todos = []);
 const msgs = () => S.messages || (S.messages = []);
-UI.todoSeg = "tasks"; UI.todoDoneOpen = false; UI.todoNew = { assignee: "", due: "", time: "" };
+UI.todoSeg = "tasks"; UI.todoDoneOpen = false; UI.todoNew = { assignee: "", due: "", time: "", note: "" };
+/* Uhrzeit: Stunde und Minute (in 10-Minuten-Schritten) getrennt wählen */
+const pad2 = n => String(n).padStart(2, "0");
+function timePick(id, val, target) {
+  const [h, m] = val ? val.split(":") : ["", ""];
+  const mins = ["00", "10", "20", "30", "40", "50"]; if (m && !mins.includes(m)) mins.push(m), mins.sort();
+  return `<span class="tpick"><select id="${id}-h" data-change="timePart" data-t="${target}" data-p="h" aria-label="Stunde"><option value="">–</option>${[...Array(24)].map((_, i) => `<option ${h === pad2(i) ? "selected" : ""}>${pad2(i)}</option>`).join("")}</select><b>:</b><select id="${id}-m" data-change="timePart" data-t="${target}" data-p="m" aria-label="Minute"><option value="">–</option>${mins.map(x => `<option ${m === x ? "selected" : ""}>${x}</option>`).join("")}</select></span>`;
+}
 const dueTxt = (d, time) => { const r = relDay(fromIso(d)); return (/^(Heute|Morgen|Übermorgen|Gestern)$/.test(r) ? r.toLowerCase() : "am " + r) + (time ? ` um ${time} Uhr` : ""); };
 const relLow = d => { const r = relDay(fromIso(d)); return /^(Heute|Morgen|Übermorgen|Gestern)$/.test(r) ? r.toLowerCase() : r; };
 const nowHM = () => { const n = new Date(); return String(n.getHours()).padStart(2, "0") + ":" + String(n.getMinutes()).padStart(2, "0"); };
@@ -3070,7 +3080,8 @@ function todoScreen() {
   const add = `<form class="stack s6" data-submit="todoAdd"><div class="row" style="gap:8px"><div class="search grow">${ic("plus")}<input id="todo-add" placeholder="z. B. Müll rausbringen" autocomplete="off" aria-label="Neue Aufgabe"></div><button class="btn prom" type="submit">Hinzufügen</button></div>
     <div class="row todo-opts" style="gap:8px"><label class="todo-opt grow"><span>Für</span><select id="todo-who" data-change="todoNewWho" aria-label="Für wen"><option value="">alle</option>${names.map(n => `<option value="${esc(n)}" ${nw.assignee === n ? "selected" : ""}>${esc(n === myName() ? n + " (ich)" : n)}</option>`).join("")}</select></label>
     </div><div class="row todo-opts" style="gap:8px"><label class="todo-opt grow"><span>Bis</span><input id="todo-due" type="date" value="${esc(nw.due)}" data-change="todoNewDue" aria-label="Fällig am"></label>
-    <label class="todo-opt" style="flex:0 0 auto"><span>um</span><input id="todo-time" type="time" value="${esc(nw.time)}" data-change="todoNewTime" aria-label="Uhrzeit" style="width:88px"></label></div></form>`;
+    <label class="todo-opt" style="flex:0 0 auto"><span>um</span>${timePick("todo-time", nw.time, "new")}</label></div>
+    <div class="row todo-opts"><label class="todo-opt grow"><span>Notiz</span><input id="todo-note" value="${esc(nw.note)}" data-change="todoNewNote" placeholder="optional" autocomplete="off" aria-label="Notiz"></label></div></form>`;
   const nameHint = myName() === "Ich" ? `<div class="caption">Tipp: Trag unter Einstellungen (Zahnrad auf „Start“) → Haushalt deinen Namen ein, damit dir andere Aufgaben zuteilen können.</div>` : "";
   const body = picker + pushCard() + add + nameHint + (!list.length
     ? empty("list", "Keine Aufgaben", "Trag oben ein, was im Haushalt zu tun ist. Alle Mitglieder sehen die Liste und können abhaken. Tippe auf eine Aufgabe, um sie jemandem zuzuteilen oder ein Datum zu setzen.")
@@ -3105,7 +3116,7 @@ SHEETS.todoEdit = sh => {
     ${group("", `<div class="cell"><label class="lbl" for="td-text">Aufgabe</label><input id="td-text" value="${esc(d.text)}" data-bind="draft.text"></div>
       <div class="cell"><label class="lbl" for="td-who">Für</label><select id="td-who" data-bind="draft.assignee"><option value="">alle</option>${names.map(n => `<option value="${esc(n)}" ${d.assignee === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
       <div class="cell"><label class="lbl" for="td-due">Bis</label><input id="td-due" type="date" value="${esc(d.due)}" data-bind="draft.due"></div>
-      <div class="cell"><label class="lbl" for="td-time">Uhrzeit</label><input id="td-time" type="time" value="${esc(d.dueTime)}" data-bind="draft.dueTime"></div>
+      <div class="cell"><label class="lbl" for="td-time-h">Uhrzeit</label><span class="grow"></span>${timePick("td-time", d.dueTime, "draft")}</div>
       <div class="cell"><label class="lbl" for="td-note">Notiz</label><input id="td-note" value="${esc(d.note)}" data-bind="draft.note" placeholder="optional"></div>`)}
     ${d.createdBy ? `<div class="group-f" style="margin-top:8px">Erstellt von ${esc(d.createdBy)}</div>` : ""}
     ${group("", `<button class="cell destructive" data-act="todoDelete" data-id="${sh.id}" data-close="1">Aufgabe löschen</button>`)}` });
@@ -3161,8 +3172,9 @@ const TODO_SUB = {
   todoAdd(form) {
     const inp = form.querySelector("input"), t = inp.value.trim(); if (!t) return;
     const { assignee, time } = UI.todoNew, due = time && !UI.todoNew.due ? iso(today0()) : UI.todoNew.due;
-    todos().push({ id: uid(), text: t, done: false, doneBy: null, doneAt: null, assignee, due, dueTime: due ? time : "", note: "", createdBy: myName(), at: Date.now(), updatedAt: Date.now() });
-    UI.todoNew.due = ""; UI.todoNew.time = "";
+    const note = (form.querySelector("#todo-note")?.value || "").trim();
+    todos().push({ id: uid(), text: t, done: false, doneBy: null, doneAt: null, assignee, due, dueTime: due ? time : "", note, createdBy: myName(), at: Date.now(), updatedAt: Date.now() });
+    UI.todoNew.due = ""; UI.todoNew.time = ""; UI.todoNew.note = "";
     log("To-do", `„${t}“ hinzugefügt${assignee ? ` (für ${assignee})` : ""}`); save(); inp.value = ""; render(); $("#todo-add")?.focus();
     const when = due ? ` – fällig ${dueTxt(due, time)}` : "";
     if (assignee && assignee !== myName()) pushSend({ to_name: assignee, title: "Neue Aufgabe für dich", body: `${t}${when} (von ${myName()})`, tag: "todo", open: "tasks" });
@@ -3179,7 +3191,15 @@ const TODO_SUB = {
 const TODO_CH = {
   todoNewWho(_, el) { UI.todoNew.assignee = el.value; },
   todoNewDue(_, el) { UI.todoNew.due = el.value; },
-  todoNewTime(_, el) { UI.todoNew.time = el.value; },
+  todoNewNote(_, el) { UI.todoNew.note = el.value; },
+  timePart(_, el) {
+    const box = el.closest(".tpick"), hs = box.querySelector('[data-p="h"]'), ms = box.querySelector('[data-p="m"]');
+    if (el === hs && hs.value && !ms.value) ms.value = "00";
+    if (el === ms && ms.value && !hs.value) hs.value = pad2(new Date().getHours());
+    if (el === hs && !hs.value) ms.value = "";
+    const v = hs.value && ms.value ? hs.value + ":" + ms.value : "";
+    if (el.dataset.t === "new") UI.todoNew.time = v; else topSheet().draft.dueTime = v;
+  },
 };
 /* Neue Nachricht von jemand anderem: kurz Bescheid geben */
 function notifyNewMessages(before) {
