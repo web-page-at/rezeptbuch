@@ -2969,7 +2969,14 @@ function draftFromAi(rec) {
   const fixUnit = l => dag ? l.replace(/^((?:ca\.\s*)?[\d½¼¾?,.\/–-]+)\s*dk?\s+/i, "$1 dag ") : l;
   // „1 Zitrone auspressen“ → Zitrone, Notiz „ausgepresst“
   const PREP = { auspressen: "ausgepresst", reiben: "gerieben", hacken: "gehackt", schmelzen: "geschmolzen", zerlassen: "zerlassen", sieben: "gesiebt", "schälen": "geschält", schneiden: "geschnitten" };
-  const prepFix = g => { const m = g.name.match(/^(.+?)\s+(auspressen|reiben|hacken|schmelzen|zerlassen|sieben|schälen|schneiden)$/i); if (m) { g.name = m[1]; g.note = [PREP[m[2].toLowerCase()], g.note].filter(Boolean).join(", "); } return g; };
+  const prepFix = g => {
+    const m = g.name.match(/^(.+?)\s+(auspressen|reiben|hacken|schmelzen|zerlassen|sieben|schälen|schneiden)$/i);
+    if (m) { g.name = m[1]; g.note = [PREP[m[2].toLowerCase()], g.note].filter(Boolean).join(", "); }
+    // „Marmelade zum Zusammensetzen“ → Marmelade, Notiz „zum Zusammensetzen“ (sauberer Name für die Einkaufsliste)
+    const u = g.name.match(/^(.+?)\s+((?:zum|zur|für\s+(?:den|die|das))\s+\S.*)$/i);
+    if (u) { g.name = u[1]; g.note = [u[2], g.note].filter(Boolean).join(", "); }
+    return g;
+  };
   (rec.groups || []).forEach(g => (g.ingredients || []).forEach(line => { if (String(line).trim()) ingredients.push(prepFix(parseIngredient(fixUnit(String(line).trim()), (g.name || "").trim()))); }));
   // von der KI ergänzte Schritte (stehen so nicht auf der Seite) kennzeichnen
   const added = (rec.uncertain || []).map(String).filter(u => /^schritt ergänzt/i.test(u.trim())).map(u => fold(u.replace(/^schritt ergänzt:?\s*/i, "").replace(/[„“"]/g, "")).slice(0, 24));
